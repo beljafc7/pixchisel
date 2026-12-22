@@ -82,9 +82,10 @@ pub enum TransformError {
     DimensionLimitExceeded,
     ArithmeticOverflow,
     WebpDimensionLimitExceeded,
-    HeicSizeLimit,
+    HeifSizeLimit,
     HeicDecodeFailed,
-    HeicRequiresCopy,
+    AvifDecodeFailed,
+    RequiresCopy,
     EncodeFailed,
 }
 
@@ -121,7 +122,7 @@ pub fn transform_image_with_progress_and_cancellation(
     on_stage(ProcessingStage::Decoding);
     let source = read_source(path)?;
     if replace_original && source.requires_copy() {
-        return Err(TransformError::HeicRequiresCopy);
+        return Err(TransformError::RequiresCopy);
     }
     let input_format = output_for_source(source.format());
     let physical_resolution = if settings.resize.mode == ResizeMode::None {
@@ -146,10 +147,10 @@ pub fn transform_image_with_progress_and_cancellation(
         OutputFormat::Original => input_format,
         selected => selected,
     };
-    if output_format == OutputFormat::Heic
-        && !super::heic::within_limits(target.width, target.height)
+    if matches!(output_format, OutputFormat::Heic | OutputFormat::Avif)
+        && !super::heif::within_limits(target.width, target.height)
     {
-        return Err(TransformError::HeicSizeLimit);
+        return Err(TransformError::HeifSizeLimit);
     }
     if target != original {
         image = image.resize_exact(target.width, target.height, FilterType::Lanczos3);
@@ -159,10 +160,10 @@ pub fn transform_image_with_progress_and_cancellation(
         return Err(TransformError::Cancelled);
     }
 
-    let quality = if output_format == OutputFormat::Heic
+    let quality = if matches!(output_format, OutputFormat::Heic | OutputFormat::Avif)
         && settings.output_format == OutputFormat::Original
     {
-        // HEVC uses a different quality scale than JPEG and WebP.
+        // HEVC and AV1 use different quality scales than JPEG and WebP.
         match (settings.resize.mode, settings.quality) {
             (ResizeMode::None, 82) => 60,
             (ResizeMode::None, value @ 1..=100) => value as u8,
@@ -231,6 +232,7 @@ fn output_for_source(format: SupportedImageFormat) -> OutputFormat {
         SupportedImageFormat::Webp => OutputFormat::Webp,
         SupportedImageFormat::Bmp => OutputFormat::Bmp,
         SupportedImageFormat::Heic => OutputFormat::Heic,
+        SupportedImageFormat::Avif => OutputFormat::Avif,
     }
 }
 
@@ -298,6 +300,7 @@ mod tests {
             OutputFormat::Webp => "webp",
             OutputFormat::Bmp => "bmp",
             OutputFormat::Heic => "heic",
+            OutputFormat::Avif => "avif",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -314,15 +317,17 @@ mod tests {
                     .unwrap();
                 bytes.into_inner()
             }
-            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Bmp | OutputFormat::Heic => {
-                encode_image(
-                    &DynamicImage::ImageRgba8(image.clone()),
-                    format,
-                    90,
-                    &|| false,
-                )
-                .unwrap()
-            }
+            OutputFormat::Jpeg
+            | OutputFormat::Webp
+            | OutputFormat::Bmp
+            | OutputFormat::Heic
+            | OutputFormat::Avif => encode_image(
+                &DynamicImage::ImageRgba8(image.clone()),
+                format,
+                90,
+                &|| false,
+            )
+            .unwrap(),
             OutputFormat::Original => unreachable!(),
         };
         fs::write(&path.0, bytes).unwrap();
@@ -458,6 +463,46 @@ mod tests {
     }
 
     #[test]
+    fn avif_converts_both_ways_and_resizes_with_alpha() {
+        let pixels = RgbaImage::from_fn(65, 41, |x, _| {
+            Rgba([90, 160, 35, if x < 32 { 0 } else { 255 }])
+        });
+        let source = write_source(OutputFormat::Avif, &pixels);
+        for format in [
+            OutputFormat::Jpeg,
+            OutputFormat::Png,
+            OutputFormat::Webp,
+            OutputFormat::Bmp,
+            OutputFormat::Heic,
+        ] {
+            let converted = transform_image(&source.0, &settings(format)).unwrap();
+            assert_eq!(converted.metadata.input_format, OutputFormat::Avif);
+            let file = test_path("dat");
+            fs::write(&file.0, converted.bytes).unwrap();
+            let back = transform_image(&file.0, &settings(OutputFormat::Avif)).unwrap();
+            assert_eq!(back.metadata.input_format, format);
+            let info = heifer::read_info(&back.bytes).unwrap();
+            assert_eq!(info.kind, heifer::FileKind::Avif);
+            assert_eq!((info.width, info.height), pixels.dimensions());
+            assert_eq!(info.has_alpha, format != OutputFormat::Jpeg);
+        }
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 32;
+        let resized = transform_image(&source.0, &options).unwrap();
+        let image = crate::imaging::avif::decode(&resized.bytes).unwrap();
+        assert_eq!(image.dimensions(), (32, 20));
+        assert!(image.get_pixel(3, 12)[3] < 5);
+        assert!(image.get_pixel(28, 12)[3] > 250);
+        options.resize.width = 12000;
+        options.allow_upscaling = true;
+        assert_eq!(
+            transform_image(&source.0, &options).unwrap_err(),
+            TransformError::HeifSizeLimit
+        );
+    }
+
+    #[test]
     fn heic_converts_both_ways_and_resizes_tiled_images() {
         let pixels = RgbaImage::from_fn(521, 99, |x, y| Rgba([x as u8, y as u8, 90, 255]));
         let source = write_source(OutputFormat::Heic, &pixels);
@@ -512,7 +557,7 @@ mod tests {
         options.resize.width = 8001;
         assert_eq!(
             transform_image(&source.0, &options).unwrap_err(),
-            TransformError::HeicSizeLimit
+            TransformError::HeifSizeLimit
         );
     }
 

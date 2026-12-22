@@ -45,6 +45,7 @@ pub fn encode_image_with_resolution(
         OutputFormat::Bmp => {
             super::bmp::encode_bmp(image, quality, physical_resolution, should_cancel)
         }
+        OutputFormat::Avif => crate::imaging::avif::encode(image, quality),
         OutputFormat::Heic => crate::imaging::heic::encode(image, quality),
         OutputFormat::Original => Err(TransformError::UnsupportedOutputFormat),
     }

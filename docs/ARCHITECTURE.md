@@ -43,11 +43,11 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82, HEIC quality 60, and lossless PNG and BMP optimization.
-Maximum uses quality 45 for JPEG, WebP, and HEIC, RGBA-aware palette quantization
+JPEG/WebP quality 82, HEIC/AVIF quality 60, and lossless PNG and BMP optimization.
+Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
 for PNG, and optional color reduction for opaque BMP. Convert disables resize
-and uses internal quality 75 for WebP and HEIC and 92 for the other formats.
-Resize preserves format at internal quality 75 for HEIC and 92 otherwise.
+and uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
+Resize preserves format at internal quality 75 for HEIC and AVIF and 92 otherwise.
 
 ## Version metadata
 
@@ -92,7 +92,7 @@ remain colocated rather than being split into global folders by file type.
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
 the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
-WebP, BMP, HEIC, and HEIF extensions as an initial filter, are sorted by full path, and then enter the
+WebP, BMP, HEIC, HEIF, and AVIF extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -183,7 +183,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, WebP, BMP, or HEIC/HEIF from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, or AVIF from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -211,14 +211,15 @@ and transparency support but may alter colors and alpha levels. Source metadata
 is omitted by the decode-to-pixels pipeline. Lossy WebP uses the quality-aware
 `webp` wrapper around statically built libwebp.
 
-HEIC inspection, thumbnails, and transforms share a reader for single HEVC
-still images. It checks the container and primary image, allows tiled photos,
-and rejects collections and movies. The compressed input limit is 128 MiB.
-Both coded and display dimensions, as well as HEIC output, are limited to
+HEIC and AVIF share a bounded container reader for inspection, thumbnails,
+and transformations. It checks the major and compatible brands, rejecting
+sequences and movies before decoding. Each codec validates its primary image
+and rejects collections. AVIF requires an AV1 item or a grid of AV1 tiles.
+The compressed input limit is 128 MiB. Input and output images are limited to
 64 million pixels and 32,768 pixels per axis. The decoder applies HEIF transforms.
 EXIF orientation is a fallback when rotation and mirroring are absent.
 
-HEIC processing uses 8-bit RGBA. Inspection flags higher bit depths, PQ or HLG
+HEIC and AVIF processing uses 8-bit RGBA. Inspection flags higher bit depths, PQ or HLG
 transfer characteristics, tone maps, and auxiliary images other than alpha.
 The UI requires Create Copies for flagged batches. Before replacing any original,
 Rust independently checks the source it will decode. The writer uses the
@@ -319,7 +320,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, WebP, BMP, and HEIC. Convert and Resize may
+applies uniformly to JPEG, PNG, WebP, BMP, HEIC, and AVIF. Convert and Resize may
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -341,9 +342,8 @@ directory and invokes Finder on macOS or Explorer on Windows; React cannot pass
 an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
-JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, and `.heic` for HEIC/HEIF.
-Keep-original resolves the format from
-file content and uses the normalized extension. Create-copy checks deterministic
+JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF, and
+`.avif` for AVIF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
 a race from overwriting a newly appeared destination. If the destination
@@ -481,6 +481,12 @@ avoid overwhelming the UI while remaining responsive.
 Only its `std` feature is enabled. The existing worker pool controls concurrency
 and checks for cancellation between codec calls.
 
+AVIF uses `heifer-isobmff` for container properties and `heifer` with the
+`avif-encoder` feature for sRGB decoding and AV1 encoding. The encoder uses
+the Fast preset. Each codec call uses one thread within the existing worker
+pool. This feature also pulls in Heifer's HEVC dependencies. HEIC processing
+continues to use `heic-rs`.
+
 PixChisel uses the pure-Rust `image` crate with default features disabled and only
 the `jpeg`, `png`, `webp`, and `bmp` features enabled. It provides content-based format
 detection and header-level dimension inspection without decoding the full pixel
@@ -521,8 +527,8 @@ executable or shared-library requirement. This adds native C compilation to the
 PNG path's build graph; PixChisel already requires a native toolchain for the
 statically built WebP codec.
 
-Restricting features avoids the wider default format set, Rayon, AVIF tooling,
-and unnecessary binary/dependency cost. The crate can expose some orientation,
+Restricting `image` features avoids the wider default format set, Rayon, and
+a second AVIF implementation. The crate can expose some orientation,
 EXIF, XMP, and ICC data depending on the decoder, but preservation and removal
 behavior must be evaluated explicitly before metadata controls are built. No
 secondary metadata library is required for thumbnail orientation.

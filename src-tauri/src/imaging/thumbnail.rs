@@ -498,6 +498,25 @@ mod tests {
     }
 
     #[test]
+    fn avif_thumbnail_and_inspection_apply_rotation_once() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("portrait.AVIF");
+        let bytes = crate::imaging::avif::encode(&DynamicImage::new_rgb8(160, 80), 75).unwrap();
+        let rotation = heifer::MetadataPatch::new().with_rotation(heifer::TransformAction::Set(1));
+        fs::write(&source, heifer::remux_metadata(&bytes, &rotation).unwrap()).unwrap();
+        let image = crate::imaging::inspect::inspect_image_file(&source).unwrap();
+        assert_eq!((image.width, image.height), (80, 160));
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a rotated AVIF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (64, 128));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn repeated_source_reuses_the_session_thumbnail() {
         let (root, cache) = test_cache();
         fs::create_dir_all(&root).expect("create fixture directory");

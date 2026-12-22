@@ -12,6 +12,7 @@ pub enum OutputFormat {
     Webp,
     Bmp,
     Heic,
+    Avif,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -65,7 +66,7 @@ impl BatchSettings {
 
         if matches!(
             self.output_format,
-            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Heic
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Heic | OutputFormat::Avif
         ) {
             validate_range(&mut errors, "quality", self.quality, 1, 100);
         }
@@ -167,6 +168,10 @@ mod tests {
     #[test]
     fn every_enum_value_uses_the_typescript_spelling() {
         assert_eq!(
+            serde_json::to_value(OutputFormat::Avif).unwrap(),
+            json!("avif")
+        );
+        assert_eq!(
             serde_json::to_value(OutputFormat::Heic).unwrap(),
             json!("heic")
         );
@@ -192,6 +197,8 @@ mod tests {
         settings.resize.width = 0;
         assert!(settings.validate().is_ok());
 
+        settings.output_format = OutputFormat::Avif;
+        assert_eq!(settings.validate().unwrap_err()[0].field, "quality");
         settings.output_format = OutputFormat::Jpeg;
         settings.resize.mode = ResizeMode::Width;
         let errors = settings.validate().unwrap_err();

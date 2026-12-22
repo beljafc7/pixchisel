@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::{heic, transform::TransformError};
+use super::{heif, transform::TransformError};
 use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
@@ -18,6 +18,7 @@ pub enum SupportedImageFormat {
     Webp,
     Bmp,
     Heic,
+    Avif,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -98,16 +99,16 @@ impl InspectImageError {
 
 pub(super) enum ImageSource {
     Standard(SupportedImageFormat, ImageReader<BufReader<fs::File>>),
-    Heic(heic::Photo),
+    Heif(heif::Photo),
 }
 
 impl ImageSource {
     pub fn read(file: fs::File) -> Result<Self, InspectImageError> {
         let mut input = BufReader::new(file);
-        if heic::is_candidate(input.fill_buf().map_err(map_io_error)?) {
-            return heic::Photo::read(&mut input)
-                .map(Self::Heic)
-                .map_err(map_heic_error);
+        if heif::is_candidate(input.fill_buf().map_err(map_io_error)?) {
+            return heif::Photo::read(&mut input)
+                .map(Self::Heif)
+                .map_err(map_heif_error);
         }
         let reader = ImageReader::new(input)
             .with_guessed_format()
@@ -122,24 +123,24 @@ impl ImageSource {
     pub fn format(&self) -> SupportedImageFormat {
         match self {
             Self::Standard(format, _) => *format,
-            Self::Heic(_) => SupportedImageFormat::Heic,
+            Self::Heif(photo) => photo.format,
         }
     }
 
     pub fn requires_copy(&self) -> bool {
-        matches!(self, Self::Heic(photo) if photo.requires_copy)
+        matches!(self, Self::Heif(photo) if photo.requires_copy)
     }
 
     fn dimensions(self) -> Result<(u32, u32), InspectImageError> {
         match self {
             Self::Standard(_, reader) => reader.into_dimensions().map_err(map_image_error),
-            Self::Heic(photo) => Ok(photo.dimensions),
+            Self::Heif(photo) => Ok(photo.dimensions),
         }
     }
 
     pub fn decode(self) -> Result<DynamicImage, TransformError> {
         match self {
-            Self::Heic(photo) => photo.decode(),
+            Self::Heif(photo) => photo.decode(),
             Self::Standard(_, reader) => {
                 let mut decoder = reader
                     .into_decoder()
@@ -263,7 +264,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, BMP, or HEIC/HEIF image.",
+        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, or AVIF image.",
     )
 }
 
@@ -284,20 +285,20 @@ fn map_io_error(error: io::Error) -> InspectImageError {
     }
 }
 
-fn map_heic_error(error: heic::Error) -> InspectImageError {
+fn map_heif_error(error: heif::Error) -> InspectImageError {
     match error {
-        heic::Error::Read(error) => map_io_error(error),
-        heic::Error::Invalid => InspectImageError::new(
+        heif::Error::Read(error) => map_io_error(error),
+        heif::Error::Invalid => InspectImageError::new(
             InspectImageErrorCode::InvalidImage,
-            "The HEIC/HEIF file is damaged or incomplete.",
+            "The HEIC/HEIF or AVIF file is damaged or incomplete.",
         ),
-        heic::Error::Unsupported => InspectImageError::new(
+        heif::Error::Unsupported => InspectImageError::new(
             InspectImageErrorCode::UnsupportedFormat,
-            "Select a single HEVC-encoded HEIC/HEIF photo.",
+            "Select a single HEIC/HEIF or AVIF still image. Sequences and collections are unsupported.",
         ),
-        heic::Error::TooLarge => InspectImageError::new(
+        heif::Error::TooLarge => InspectImageError::new(
             InspectImageErrorCode::InvalidImage,
-            "HEIC photos must be at most 128 MiB, 64 megapixels and 32,768 pixels per side.",
+            "HEIC and AVIF images must be at most 128 MiB, 64 megapixels and 32,768 pixels per side.",
         ),
     }
 }
@@ -398,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn inspects_heif_by_content_and_rejects_sequences_avif_and_truncation() {
+    fn inspects_heif_by_content_and_rejects_sequences_false_avif_brands_and_truncation() {
         let directory = TestDirectory::new();
         let path = directory.path().join("photo.dat");
         let mut bytes = crate::imaging::heic::encode(&DynamicImage::new_rgb8(65, 43), 75).unwrap();
@@ -430,6 +431,50 @@ mod tests {
             inspect_image_file(&path).unwrap_err().code,
             InspectImageErrorCode::UnsupportedFormat
         );
+    }
+
+    #[test]
+    fn avif_inspection_checks_content_and_rejects_truncation_and_animation() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("image.jpg");
+        let image = heifer::Image::filled(39, 25, 8, [40, 90, 150, 255]);
+        let options = heifer::EncodeOptions::new().with_codec(heifer::EncodeCodec::Av1);
+        let bytes = heifer::encode(&image, &options).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let result = inspect_image_file(&path).unwrap();
+        assert_eq!(result.format, SupportedImageFormat::Avif);
+        assert_eq!((result.width, result.height), (39, 25));
+        assert!(!result.requires_copy);
+
+        fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
+        let frames = [image.clone(), image];
+        let sequence = heifer::encode_sequence(&frames, &[0.1, 0.1], &options).unwrap();
+        fs::write(&path, sequence).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::UnsupportedFormat
+        );
+    }
+
+    #[test]
+    fn avif_compatible_brand_and_copy_protection_distinguish_alpha_from_hdr() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("image.heif");
+        let image = heifer::Image::filled(48, 16, 8, [65, 160, 90, 125]);
+        let options = heifer::EncodeOptions::new().with_codec(heifer::EncodeCodec::Av1);
+        for (transfer, protected) in [(13, false), (16, true), (18, true)] {
+            let mut bytes = heifer::encode(&image, &options.with_nclx(1, transfer, 6)).unwrap();
+            // Generic HEIF brand with AVIF in the compatibility list.
+            bytes[8..12].copy_from_slice(b"mif1");
+            fs::write(&path, bytes).unwrap();
+            let result = inspect_image_file(&path).unwrap();
+            assert_eq!(result.format, SupportedImageFormat::Avif);
+            assert_eq!(result.requires_copy, protected);
+        }
     }
 
     #[test]

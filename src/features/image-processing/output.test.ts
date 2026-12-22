@@ -159,16 +159,19 @@ describe("output settings", () => {
     expect(() => parseWriteImageResult({ ...written, outputFormat: "unknown" })).toThrow();
   });
 
-  it("accepts HEIF input and HEIC output as a single format", () => {
+  it.each([
+    ["heif", "heic"],
+    ["avif", "avif"],
+  ])("accepts %s input and %s output", (extension, format) => {
     const result = {
-      status: "written", sourcePath: "/input/phone.heif", outputPath: "/output/phone.heic",
-      inputFormat: "heic", outputFormat: "heic", metadataDisposition: "removed",
+      status: "written", sourcePath: `/input/phone.${extension}`, outputPath: `/output/phone.${format}`,
+      inputFormat: format, outputFormat: format, metadataDisposition: "removed",
       originalWidth: 3024, originalHeight: 4032, outputWidth: 3024, outputHeight: 4032,
       originalSizeBytes: 3100000, outputSizeBytes: 2700000, encodedSizeBytes: 2700000,
     };
     expect(parseWriteImageResult(result)).toEqual(result);
     expect(parseWriteImageResult({
-      status: "notSmaller", sourcePath: result.sourcePath, outputFormat: "heic",
+      status: "notSmaller", sourcePath: result.sourcePath, outputFormat: format,
       originalSizeBytes: 2700000, candidateSizeBytes: 2800000,
     }).status).toBe("notSmaller");
   });

@@ -1214,6 +1214,55 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "545f30bc5ab60c8736ec3acaa706f9c54115098af0875a61be083473132b1edd"
 
 [[package]]
+name = "heifer"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fd596f749713357287ec2ede6f2888d415afc2f5e5c8cbbf5b23517b273014d"
+dependencies = [
+ "heifer-av1-dec",
+ "heifer-av1-enc",
+ "heifer-hevc-dec",
+ "heifer-hevc-enc",
+ "heifer-isobmff",
+]
+
+[[package]]
+name = "heifer-av1-dec"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adf08e1c090904d1c3fd2b78a60d388357b6d5ee1740262483c915d24226a89a"
+
+[[package]]
+name = "heifer-av1-enc"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5aa60311bb1ac54665b76850e74a7918ed66aee0b8b726de1430d42a8cab3e11"
+dependencies = [
+ "heifer-av1-dec",
+]
+
+[[package]]
+name = "heifer-hevc-dec"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0c87e635644afe6377db42f058c229c99725aa128a3aa123cc623ce8c4bf4b7"
+
+[[package]]
+name = "heifer-hevc-enc"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad577818c6a136fccc47e90871519a59ec2c02561719825229ec16ac04a6814b"
+dependencies = [
+ "heifer-hevc-dec",
+]
+
+[[package]]
+name = "heifer-isobmff"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1375363a85dc34bb6da467d07d532f05f5396ed4d56ee0ff1871966ddbe99e91"
+
+[[package]]
 name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2255,6 +2304,8 @@ version = "0.5.0"
 dependencies = [
  "color_quant",
  "heic-rs",
+ "heifer",
+ "heifer-isobmff",
  "image",
  "jpeg-encoder",
  "libwebp-sys",

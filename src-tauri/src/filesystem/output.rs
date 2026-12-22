@@ -226,7 +226,7 @@ pub fn write_transformed_image_with_progress_and_cancellation(
     )
     .map_err(map_transform_error)?;
     ensure_not_cancelled(&should_cancel)?;
-    // Reuse the decoded format so keep-original writes only read the HEIC container once.
+    // Reuse the decoded format so keep-original writes only read the image container once.
     let output_format = transformed.metadata.output_format;
     if is_not_smaller(
         request.operation,
@@ -326,6 +326,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Webp => "webp",
         OutputFormat::Bmp => "bmp",
         OutputFormat::Heic => "heic",
+        OutputFormat::Avif => "avif",
     }
 }
 
@@ -554,20 +555,25 @@ fn unique_backup_path(destination: &Path) -> Result<PathBuf, WriteImageError> {
 }
 
 fn map_transform_error(error: TransformError) -> WriteImageError {
-    if error == TransformError::HeicRequiresCopy {
+    if error == TransformError::RequiresCopy {
         WriteImageError::new(
             WriteImageErrorCode::UnsafeSourceDestination,
-            "Choose Create Copies to preserve the original HEIC photo and its extra image data.",
+            "Choose Create Copies to preserve the original photo and its extra image data.",
         )
     } else if error == TransformError::HeicDecodeFailed {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
             "This HEIC/HEIF photo is damaged or uses unsupported encoding.",
         )
-    } else if error == TransformError::HeicSizeLimit {
+    } else if error == TransformError::AvifDecodeFailed {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
-            "HEIC output is limited to 64 megapixels. Choose smaller dimensions.",
+            "This AVIF image is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::HeifSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "HEIC and AVIF output is limited to 64 megapixels. Choose smaller dimensions.",
         )
     } else if error == TransformError::Cancelled {
         WriteImageError::new(
@@ -1025,6 +1031,79 @@ mod tests {
             layout: heic_rs::PixelLayout::Rgba8,
         };
         heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn avif_compression_uses_distinct_presets_and_never_grows() {
+        let root = TestDirectory::new();
+        let source = root.0.join("tile.AVIF");
+        let pixels = DynamicImage::ImageRgba8(RgbaImage::from_fn(128, 96, |x, y| {
+            Rgba([(x * 7 + y) as u8, (y * 23) as u8, (x ^ y) as u8, 255])
+        }));
+        let encode = |quality| {
+            let options = heifer::EncodeOptions::new()
+                .with_codec(heifer::EncodeCodec::Av1)
+                .with_quality(quality);
+            heifer::encode_rgba8(pixels.width(), pixels.height(), pixels.as_bytes(), &options)
+                .unwrap()
+        };
+        let original = encode(96);
+        fs::write(&source, &original).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        job.operation = WriteOperation::Compress;
+        let standard = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(standard.extension().unwrap(), "avif");
+        job.settings.quality = 45;
+        let maximum = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert!(fs::metadata(maximum).unwrap().len() < fs::metadata(standard).unwrap().len());
+        assert_eq!(fs::read(&source).unwrap(), original);
+
+        let tiny = encode(1);
+        fs::write(&source, &tiny).unwrap();
+        job.destination = WriteDestination::ReplaceOriginal;
+        job.settings.quality = 82;
+        assert!(matches!(
+            write_transformed_image(job).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Avif,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(&source).unwrap(), tiny);
+    }
+
+    #[test]
+    fn ten_bit_avif_can_be_copied_but_cannot_be_replaced() {
+        let root = TestDirectory::new();
+        let source = root.0.join("depth.avif");
+        let pixels = heifer::Image::filled(32, 32, 10, [125, 780, 650, 1023]);
+        let options = heifer::EncodeOptions::new()
+            .with_codec(heifer::EncodeCodec::Av1)
+            .with_bit_depth(10);
+        let original = heifer::encode(&pixels, &options).unwrap();
+        fs::write(&source, &original).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Png,
+            ConflictPolicy::Overwrite,
+        );
+        assert_eq!(
+            write_transformed_image(job.clone()).unwrap_err().code,
+            WriteImageErrorCode::UnsafeSourceDestination
+        );
+        assert!(!root.0.join("depth.png").exists());
+        job.destination = WriteDestination::Directory {
+            path: root.0.clone(),
+        };
+        let copy = written_path(&write_transformed_image(job).unwrap());
+        assert_eq!(image::open(copy).unwrap().dimensions(), (32, 32));
+        assert_eq!(fs::read(&source).unwrap(), original);
     }
 
     #[test]

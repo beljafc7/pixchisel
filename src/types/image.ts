@@ -4,6 +4,7 @@ export const imageFormats = [
   { value: "webp", label: "WebP", extensions: ["webp"] },
   { value: "bmp", label: "BMP", extensions: ["bmp"] },
   { value: "heic", label: "HEIC", extensions: ["heic", "heif"] },
+  { value: "avif", label: "AVIF", extensions: ["avif"] },
 ] as const;
 
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];

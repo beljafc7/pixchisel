@@ -1,5 +1,7 @@
+mod avif;
 mod discover;
 mod heic;
+mod heif;
 mod inspect;
 mod thumbnail;
 pub mod transform;

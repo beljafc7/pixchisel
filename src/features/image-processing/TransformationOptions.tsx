@@ -298,6 +298,7 @@ export function TransformationOptions({
             </label>)}
           </div>
           {conversionFormat === "heic" && <p className="field-note">Saves an 8-bit HEIC photo (.heic).</p>}
+          {conversionFormat === "avif" && <p className="field-note">Saves an 8-bit AVIF image (.avif).</p>}
           {conversionFormat === "jpeg" && <p className="field-note">Transparent areas will use a white background.</p>}
         </fieldset>}
 
@@ -345,7 +346,7 @@ export function TransformationOptions({
           />
           {requiresCopy && (
             <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
-              Use Create Copies for HEIC photos with HDR, depth, or other extra data. Only the main 8-bit image is exported.
+              Use Create Copies for HEIC or AVIF images with HDR, depth, or other extra data. Only the main 8-bit image is exported.
             </p>
           )}
           {folderError && <p className="field-error" role="alert">{folderError}</p>}
@@ -375,7 +376,7 @@ export function TransformationOptions({
           {isRunning
             ? isCancelling ? "Cancellation confirmed — finishing safe cleanup" : "Active files will finish safely"
             : unsafeReplacement
-            ? "Choose Create Copies to protect HEIC originals"
+            ? "Choose Create Copies to protect the originals"
             : !settingsAreValid
             ? "Check the highlighted settings"
             : output.saveMode === "createCopies" && !copyDestination
