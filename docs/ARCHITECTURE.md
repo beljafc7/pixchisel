@@ -48,7 +48,7 @@ and GIF palette compaction.
 Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
 for PNG, and optional color reduction for GIF and opaque BMP. Convert fits oversized ICO outputs to 256 × 256 pixels and otherwise keeps
 source dimensions. It uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
-Resize preserves format at internal quality 75 for HEIC and AVIF and 92 otherwise.
+Resize preserves raster formats and renders SVG as PNG. It uses internal quality 75 for HEIC and AVIF and 92 otherwise.
 
 ## Version metadata
 
@@ -93,7 +93,7 @@ remain colocated rather than being split into global folders by file type.
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
 the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
-WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, GIF, and ICO extensions as an initial filter, are sorted by full path, and then enter the
+WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, GIF, ICO, and SVG extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -184,7 +184,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, or ICO from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, ICO, or SVG from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -250,6 +250,23 @@ The GIF encoder maps alpha below 128 to one transparent palette entry. It
 tries exact indexing first and uses NeuQuant for more than 256 colors.
 Transparent pixels stay out of the quantizer. Maximum also tries 128 entries
 and keeps the smaller file. Conversion and resize use the full palette.
+
+SVG is an input-only format. Rust uses separate source and destination types
+so the writer can report SVG input without allowing SVG as an encoder. The
+frontend uses the same distinction in the picker, output selector, and result
+parser. Compress excludes SVG before scheduling work. Rust also rejects a
+request for original-format SVG compression and all replacement attempts.
+
+The reader recognizes UTF-8 XML with an optional BOM, checks the SVG root,
+and parses with DTDs disabled. It caps input at 8 MiB and 100,000 XML nodes
+and configures a maximum parser depth of 128. The resvg build supports local
+system fonts. Both image resolvers are disabled. The source markup stays out
+of the webview. The thumbnail cache receives only PNGs.
+
+Intrinsic dimensions come from the usvg tree at 96 dpi. The renderer draws
+directly into the preview or output canvas, including ICO fitting and PNG
+resize. Each canvas is limited to 16,384 pixels per side and 16,777,216
+pixels overall. The encoder receives straight RGBA after demultiplication.
 
 ICO inspection validates the directory and decodes each bounded entry.
 The reader caps files and cumulative payloads at 32 MiB, rejects more than

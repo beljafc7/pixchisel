@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::{heif, ico, static_gif, tiff, transform::TransformError};
+use super::{heif, ico, static_gif, svg, tiff, transform::TransformError};
 use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
@@ -22,6 +22,7 @@ pub enum SupportedImageFormat {
     Tiff,
     Gif,
     Ico,
+    Svg,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -106,12 +107,19 @@ pub(super) enum ImageSource {
     Tiff(Box<tiff::Page>),
     Gif(static_gif::Still),
     Ico(ico::Icon),
+    Svg(Box<svg::Drawing>),
 }
 
 impl ImageSource {
     pub fn read(file: fs::File) -> Result<Self, InspectImageError> {
         let mut input = BufReader::new(file);
-        if heif::is_candidate(input.fill_buf().map_err(map_io_error)?) {
+        let header = input.fill_buf().map_err(map_io_error)?;
+        if svg::is_candidate(header) {
+            return svg::Drawing::read(input)
+                .map(|drawing| Self::Svg(Box::new(drawing)))
+                .map_err(map_svg_error);
+        }
+        if heif::is_candidate(header) {
             return heif::Photo::read(&mut input)
                 .map(Self::Heif)
                 .map_err(map_heif_error);
@@ -148,6 +156,7 @@ impl ImageSource {
             Self::Tiff(_) => SupportedImageFormat::Tiff,
             Self::Gif(_) => SupportedImageFormat::Gif,
             Self::Ico(_) => SupportedImageFormat::Ico,
+            Self::Svg(_) => SupportedImageFormat::Svg,
         }
     }
 
@@ -156,6 +165,7 @@ impl ImageSource {
             Self::Heif(photo) => photo.requires_copy,
             Self::Tiff(page) => page.requires_copy,
             Self::Ico(icon) => icon.images.len() > 1,
+            Self::Svg(_) => true,
             Self::Standard(..) | Self::Gif(_) => false,
         }
     }
@@ -167,6 +177,7 @@ impl ImageSource {
             Self::Tiff(page) => Ok(page.dimensions),
             Self::Gif(still) => Ok(still.dimensions),
             Self::Ico(icon) => Ok((icon.primary().width(), icon.primary().height())),
+            Self::Svg(drawing) => Ok(drawing.dimensions),
         }
     }
 
@@ -176,6 +187,7 @@ impl ImageSource {
             Self::Tiff(page) => page.decode(),
             Self::Gif(still) => Ok(still.decode()),
             Self::Ico(icon) => Ok(icon.into_primary()),
+            Self::Svg(drawing) => drawing.render(drawing.dimensions.0, drawing.dimensions.1),
             Self::Standard(_, reader) => {
                 let mut decoder = reader
                     .into_decoder()
@@ -299,7 +311,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, or ICO image.",
+        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, or SVG image.",
     )
 }
 
@@ -318,6 +330,17 @@ fn map_io_error(error: io::Error) -> InspectImageError {
             "The selected file could not be read.",
         ),
     }
+}
+
+fn map_svg_error(error: svg::Error) -> InspectImageError {
+    use InspectImageErrorCode::{InvalidImage, UnsupportedFormat};
+    let (code, message) = match error {
+        svg::Error::NotSvg => return unsupported_format(),
+        svg::Error::TooLarge => (InvalidImage, "SVG files must be at most 8 MiB, 16,384 pixels per side, and 16,777,216 pixels in total."),
+        svg::Error::Unsupported => (UnsupportedFormat, "Choose a static SVG without scripts, embedded images, or external resources."),
+        svg::Error::Invalid => (InvalidImage, "Choose a valid UTF-8 SVG with positive dimensions and no document type declaration."),
+    };
+    InspectImageError::new(code, message)
 }
 
 fn map_ico_error(error: ico::Error) -> InspectImageError {
@@ -556,6 +579,27 @@ mod tests {
             assert_eq!(result.format, SupportedImageFormat::Avif);
             assert_eq!(result.requires_copy, protected);
         }
+    }
+
+    #[test]
+    fn svg_inspection_recognizes_xml_by_content_and_always_requires_a_copy() {
+        let dir = TestDirectory::new();
+        let path = dir.path().join("drawing.dat");
+        fs::write(&path, b"\xef\xbb\xbf<?xml version='1.0'?><!-- drawing --><svg viewBox='0 0 70 35'><circle r='5'/></svg>").unwrap();
+        let image = inspect_image_file(&path).unwrap();
+        assert_eq!(image.format, SupportedImageFormat::Svg);
+        assert_eq!((image.width, image.height), (70, 35));
+        assert!(image.requires_copy);
+        fs::write(&path, "<svg><script/></svg>").unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::UnsupportedFormat
+        );
+        fs::write(&path, "<svg>").unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
     }
 
     #[test]

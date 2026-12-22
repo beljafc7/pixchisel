@@ -8,8 +8,8 @@ pub use filesystem::{
 };
 pub use imaging::transform::{
     transform_image, BatchSettings, EncodedTransformation, MetadataDisposition, OutputFormat,
-    ProcessingStage, ResizeMode, ResizeSettings, TransformError, TransformationMetadata,
-    ValidationError, ValidationErrorCode,
+    ProcessingStage, ResizeMode, ResizeSettings, SupportedImageFormat, TransformError,
+    TransformationMetadata, ValidationError, ValidationErrorCode,
 };
 
 use tauri::Manager;

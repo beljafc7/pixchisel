@@ -277,12 +277,12 @@ fn generate_thumbnail(
     }
 
     let file = fs::File::open(source).map_err(map_read_error)?;
-    let image = super::inspect::ImageSource::read(file)
-        .map_err(|_| decode_error())?
-        .decode()
-        .map_err(|_| decode_error())?;
-
-    let thumbnail = make_thumbnail(&image);
+    let input = super::inspect::ImageSource::read(file).map_err(|_| decode_error())?;
+    let thumbnail = match input {
+        super::inspect::ImageSource::Svg(drawing) => drawing.thumbnail(THUMBNAIL_BOUND),
+        raster => raster.decode().map(|image| make_thumbnail(&image)),
+    }
+    .map_err(|_| decode_error())?;
     let destination = cache.destination();
     thumbnail
         .save_with_format(&destination, ImageFormat::Png)
@@ -493,6 +493,28 @@ mod tests {
             panic!("expected a HEIF thumbnail");
         };
         assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (128, 64));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn svg_thumbnails_are_transparent_pngs_rendered_at_preview_size() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("art.SVG");
+        fs::write(
+            &path,
+            "<svg viewBox='0 0 2400 1200'><rect width='1200' height='1200' fill='lime'/></svg>",
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![path], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected an SVG thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().into_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(3, 3).0, [0, 255, 0, 255]);
+        assert_eq!(thumb.get_pixel(120, 3)[3], 0);
         drop(cache);
         let _ = fs::remove_dir_all(root);
     }

@@ -48,7 +48,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 
 - Accept multiple image files through drag and drop and a native file picker.
 - Accept folders through drag and drop or a native directory picker, recursively
-  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, and ICO candidates before content inspection.
+  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, ICO, and SVG candidates before content inspection.
 - Recognize supported inputs and report unsupported or unreadable files clearly.
 - Show thumbnail, filename, pixel dimensions, format, and file size.
 - Allow files to be removed before processing.
@@ -61,7 +61,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, and ICO input. PixChisel
+The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and static SVG input. PixChisel
 checks file content before accepting an image, including files with a different
 extension.
 
@@ -90,6 +90,14 @@ The file and the combined entry data are each limited to 32 MiB, with up to
 64 entries. The preview shows the image with the largest pixel area. A higher
 declared bit depth breaks ties. Multi-image icons require Create Copies.
 
+SVG input is available in Convert and Resize. A static UTF-8 document can
+contain paths, gradients, internal references, and text using installed fonts.
+Text appearance depends on local font availability. Scripts, event handlers,
+SMIL animations, document type declarations, embedded images, and linked
+resources are unsupported. The file limit is 8 MiB. Intrinsic and rendered
+sizes are limited to 16,384 pixels per side and 16,777,216 pixels in total.
+SVG always requires Create Copies. The app never writes vector output.
+
 Folder discovery is deterministic, does not follow directory symlinks, and
 ignores dot-hidden entries. Unsupported files found inside folders are silently
 omitted; explicitly supplied unsupported files retain actionable errors.
@@ -98,6 +106,7 @@ Overlapping folders and direct-file duplicates resolve to one path-based item.
 ### Convert
 
 Convert offers JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, static GIF, and ICO targets.
+SVG exports render directly at the drawing size or the fitted ICO size.
 Dimensions stay unchanged except when fitting a large image into ICO. JPEG
 uses internal quality 92, PNG is lossless, and WebP uses the benchmarked internal
 quality 75. The WebP value reduced a representative seventeen-image batch from
@@ -126,6 +135,10 @@ are keep original format, quality 82, no resize, no upscaling, and metadata
 preservation. Settings are intentionally not persisted between launches.
 
 ### Compress
+
+SVG compression is unavailable. SVGs found in a dropped or scanned batch
+show a per-file message directing users to Convert or Resize. Other supported
+files in the same batch remain available.
 
 Compress preserves source format and offers Standard and Maximum. Standard uses
 internal quality 82 for JPEG/WebP and lossless PNG optimization. Maximum uses
@@ -166,6 +179,9 @@ subject to this rule.
 
 ### Resize
 
+SVG resize renders the vector at the target size and saves a transparent PNG
+copy. Raster inputs keep their original format.
+
 ICO resize exports a single size from the largest image. If the requested
 result exceeds 256 pixels on either side, PixChisel asks for smaller dimensions.
 
@@ -177,7 +193,7 @@ result exceeds 256 pixels on either side, PixChisel asks for smaller dimensions.
 - Width, height, and percentage modes honor the requested dimensions even when
   that enlarges the source. Fit within behaves as a maximum boundary and never
   enlarges an image that already fits.
-- Preserve input format and use internal quality 92 for JPEG and WebP and 75
+- Preserve raster input format and use internal quality 92 for JPEG and WebP and 75
   for HEIC and AVIF. PNG remains lossless.
 - Dimension values accept whole numbers from 1 through 32,768 pixels. Percentage
   accepts whole numbers from 1 through 1,000. These conservative UI limits keep
@@ -323,7 +339,6 @@ modified product.
 
 ## Deferred features
 
-SVG import and raster export are planned for 0.6.0.
 JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.

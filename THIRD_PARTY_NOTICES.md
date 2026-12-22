@@ -24,6 +24,8 @@ Key shipped components include:
 | Tauri dialog plugin / `@tauri-apps/plugin-dialog` | 2.7.2 | Native file and folder dialogs | MIT or Apache-2.0 |
 | React / React DOM / Scheduler | 19.2.8 / 19.2.8 / 0.27.0 | User interface runtime | MIT |
 | `image` / image-rs | 0.25.10 | Image decoding plus ICO, PNG, and lossless WebP encoding | MIT or Apache-2.0 |
+| `resvg` / `usvg` | 0.51.0 | Local SVG rendering and parsing | MIT or Apache-2.0 |
+| `tiny-skia` | 0.12.0 | SVG rasterization | BSD-3-Clause |
 | `gif` / image-rs | 0.14.2 | Static GIF decoding and encoding | MIT or Apache-2.0 |
 | `tiff` / image-rs | 0.11.3 | TIFF page inspection, decoding, and lossless encoding | MIT |
 | `heic-rs` | 0.2.0 | HEIC/HEIF still image decoding and HEIC encoding | MIT or Apache-2.0 |

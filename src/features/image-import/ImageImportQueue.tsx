@@ -1,4 +1,4 @@
-import { imageFormats } from "../../types/image";
+import { imageFormats, rasterFormats } from "../../types/image";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useRef, useState } from "react";
 import { ImportDropZone } from "./components/ImportDropZone";
@@ -11,13 +11,6 @@ import { useNativeFileDrop } from "./useNativeFileDrop";
 import { isTerminalState, type FileProcessingState } from "../image-processing/batch";
 import { shouldConfirmWorkflowChange, workflowCopy, type WorkflowMode } from "../workflows/workflow";
 import { WorkflowSelector } from "../workflows/WorkflowSelector";
-
-const imageFilters = [
-  {
-    name: "Images",
-    extensions: imageFormats.flatMap((format) => format.extensions),
-  },
-];
 
 export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: WorkflowMode; onChangeWorkflow: (mode: WorkflowMode) => void }) {
   const [processingStates, setProcessingStates] = useState<Record<string, FileProcessingState>>({});
@@ -33,16 +26,17 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
     isImporting,
     isScanning,
     importError,
-  } = useImageImportQueue();
+  } = useImageImportQueue(workflow);
   const isDragActive = useNativeFileDrop(importPaths, isBatchRunning);
 
   async function selectImages() {
     if (isBatchRunning) return;
     try {
+      const formats = workflow === "compress" ? rasterFormats : imageFormats;
       const paths = await open({
         multiple: true,
         directory: false,
-        filters: imageFilters,
+        filters: [{ name: "Images", extensions: formats.flatMap((format) => format.extensions) }],
       });
 
       if (paths) {
@@ -170,6 +164,7 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
         <WorkflowSelector activeMode={workflow} disabled={isBatchRunning} onSelect={changeWorkflow} />
         <TransformationOptions
           workflow={workflow}
+          hasSvg={queue.some((item) => item.status === "ready" && item.format === "svg")}
           hasMultipleIconImages={queue.some((item) => item.status === "ready" && item.format === "ico" && item.requiresCopy)}
           exceedsIconSize={queue.some((item) => item.status === "ready" && Math.max(item.width, item.height) > 256)}
           requiresCopy={queue.some((item) => item.status === "ready" && item.requiresCopy)}

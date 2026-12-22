@@ -5,6 +5,7 @@ mod heif;
 mod ico;
 mod inspect;
 mod static_gif;
+mod svg;
 mod thumbnail;
 mod tiff;
 pub mod transform;

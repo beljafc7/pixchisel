@@ -159,6 +159,7 @@ describe("sidebar content order", () => {
       workspaceResetVersion={0}
     />);
     expect(markup).toContain("Use Create Copies");
+    expect(markup).not.toContain('value="svg"');
     for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff", "gif", "ico"]) {
       expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
     }
@@ -183,6 +184,25 @@ describe("sidebar content order", () => {
       workspaceResetVersion={0}
     />);
     expect(markup).toContain("Use Create Copies for multi-image ICO files.");
+    expect(markup).toContain(message);
+  });
+
+  it.each([
+    ["convert", "Exports are raster images."],
+    ["resize", "save resized SVGs as PNG files"],
+  ] as const)("explains SVG copies in %s", (workflow, message) => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow={workflow}
+      hasSvg
+      readyPaths={["/input/logo.svg"]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
     expect(markup).toContain(message);
   });
 

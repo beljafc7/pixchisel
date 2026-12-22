@@ -578,6 +578,16 @@ fn map_transform_error(error: TransformError) -> WriteImageError {
             WriteImageErrorCode::TransformFailed,
             "This TIFF image is damaged or uses unsupported encoding.",
         )
+    } else if error == TransformError::SvgCompression {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "Use Convert or Resize to export an SVG as a raster image.",
+        )
+    } else if error == TransformError::SvgSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "SVG rendering is limited to 16,384 pixels per side and 16,777,216 pixels in total.",
+        )
     } else if error == TransformError::IcoSizeLimit {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
@@ -785,7 +795,7 @@ mod tests {
             source_path: "/input/photo.jpg".into(),
             output_path: "/output/photo.jpg".into(),
             transformation: TransformationMetadata {
-                input_format: OutputFormat::Jpeg,
+                input_format: crate::SupportedImageFormat::Jpeg,
                 output_format: OutputFormat::Jpeg,
                 original_width: 100,
                 original_height: 50,
@@ -1054,6 +1064,43 @@ mod tests {
             layout: heic_rs::PixelLayout::Rgba8,
         };
         heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn svg_resize_writes_a_png_copy_and_never_replaces_the_original() {
+        let root = TestDirectory::new();
+        let source = root.0.join("drawing.SVG");
+        let xml = "<svg width='24' height='12'><rect width='8' height='8'/></svg>";
+        fs::write(&source, xml).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Png,
+            ConflictPolicy::Overwrite,
+        );
+        assert_eq!(
+            write_transformed_image(job.clone()).unwrap_err().code,
+            WriteImageErrorCode::UnsafeSourceDestination
+        );
+        job.operation = WriteOperation::Resize;
+        job.settings.output_format = OutputFormat::Original;
+        job.settings.resize.mode = ResizeMode::Width;
+        job.settings.resize.width = 12;
+        assert_eq!(
+            write_transformed_image(job.clone()).unwrap_err().code,
+            WriteImageErrorCode::UnsafeSourceDestination
+        );
+        job.destination = WriteDestination::Directory {
+            path: root.0.clone(),
+        };
+        let result = write_transformed_image(job).unwrap();
+        let path = written_path(&result);
+        assert_eq!(path, root.0.join("drawing.png"));
+        assert_eq!(image::open(path).unwrap().dimensions(), (12, 6));
+        let value = serde_json::to_value(result).unwrap();
+        assert_eq!(value["inputFormat"], "svg");
+        assert_eq!(value["outputFormat"], "png");
+        assert_eq!(fs::read_to_string(source).unwrap(), xml);
     }
 
     #[test]

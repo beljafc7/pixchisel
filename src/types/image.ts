@@ -1,4 +1,4 @@
-export const imageFormats = [
+export const rasterFormats = [
   { value: "jpeg", label: "JPEG", extensions: ["jpg", "jpeg"] },
   { value: "png", label: "PNG", extensions: ["png"] },
   { value: "webp", label: "WebP", extensions: ["webp"] },
@@ -10,7 +10,17 @@ export const imageFormats = [
   { value: "ico", label: "ICO", extensions: ["ico"] },
 ] as const;
 
+export const imageFormats = [
+  ...rasterFormats,
+  { value: "svg", label: "SVG", importLabel: "SVG (Convert or Resize)", extensions: ["svg"] },
+] as const;
+
+export type RasterFormat = (typeof rasterFormats)[number]["value"];
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];
+
+export function isRasterFormat(value: unknown): value is RasterFormat {
+  return rasterFormats.some((format) => format.value === value);
+}
 
 export function isSupportedImageFormat(value: unknown): value is SupportedImageFormat {
   return imageFormats.some((format) => format.value === value);

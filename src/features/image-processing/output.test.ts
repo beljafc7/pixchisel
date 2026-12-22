@@ -144,6 +144,19 @@ describe("output settings", () => {
     });
   });
 
+  it("accepts SVG only as the input format of a raster export", () => {
+    const written = {
+      status: "written", sourcePath: "/input/logo.svg", outputPath: "/output/logo.png",
+      inputFormat: "svg", outputFormat: "png", metadataDisposition: "removed",
+      originalWidth: 64, originalHeight: 32, outputWidth: 128, outputHeight: 64,
+      originalSizeBytes: 500, outputSizeBytes: 700, encodedSizeBytes: 700,
+    };
+    expect(parseWriteImageResult(written)).toEqual(written);
+    for (const status of ["written", "skipped", "notSmaller"]) {
+      expect(() => parseWriteImageResult({ ...written, status, outputFormat: "svg", candidateSizeBytes: 600 })).toThrow();
+    }
+  });
+
   it("accepts BMP input, output, and already-optimized results", () => {
     const written = {
       status: "written", sourcePath: "/input/map.bmp", outputPath: "/output/map.bmp",

@@ -248,7 +248,7 @@ Windows alpha support, verify on a supported Windows installation:
 - [x] Single-page TIFF import, thumbnails, conversion, lossless compression, and resize in the development build.
 - [x] Static GIF import, thumbnails, conversion, compression, and resize in the development build.
 - [x] ICO import, thumbnails, conversion, lossless multi-size compression, and resize in the development build.
-- [ ] SVG import and raster export.
+- [x] Static SVG import, PNG previews, conversion to nine raster formats, and resize to PNG copies in the development build.
 
 Validate each format independently, including safe handling of unsupported
 multi-image files, before enabling it in release builds.

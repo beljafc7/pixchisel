@@ -7,7 +7,7 @@ import {
   preflightOutputDirectory,
   writeTransformedImage,
 } from "../../lib/native/output";
-import { imageFormats } from "../../types/image";
+import { rasterFormats } from "../../types/image";
 import { formatFileSize } from "../image-import/format";
 import {
   batchSettingsReducer,
@@ -56,6 +56,7 @@ interface TransformationOptionsProps {
   workflow: WorkflowMode;
   readyPaths: string[];
   requiresCopy?: boolean;
+  hasSvg?: boolean;
   hasMultipleIconImages?: boolean;
   exceedsIconSize?: boolean;
   queuePaths: string[];
@@ -88,6 +89,7 @@ export function TransformationOptions({
   workflow,
   readyPaths,
   requiresCopy = false,
+  hasSvg = false,
   hasMultipleIconImages = false,
   exceedsIconSize = false,
   queuePaths,
@@ -129,7 +131,8 @@ export function TransformationOptions({
     [output.outputDirectory, readyPaths],
   );
   const reducesToIcon = settings.outputFormat === "ico" && exceedsIconSize;
-  const unsafeReplacement = (requiresCopy || reducesToIcon) && output.saveMode === "replaceOriginals";
+  const copiesOnly = requiresCopy || reducesToIcon || hasSvg;
+  const unsafeReplacement = copiesOnly && output.saveMode === "replaceOriginals";
   const futureProcessingReady = !unsafeReplacement && isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
   const completedCount = lastBatchPaths.filter((path) => isTerminalState(processingStates[path])).length;
   const progressPercentage = lastBatchPaths.length === 0
@@ -308,7 +311,7 @@ export function TransformationOptions({
         {workflow === "convert" && <fieldset className="option-group option-group--wide">
           <legend>Format</legend>
           <div className="segmented-control segmented-control--formats">
-            {imageFormats.map((format) => <label key={format.value}>
+            {rasterFormats.map((format) => <label key={format.value}>
               <input type="radio" name="conversion-format" value={format.value} checked={conversionFormat === format.value} disabled={isRunning} onChange={() => { invalidateResults(); setConversionFormat(format.value); }} />
               <span>{format.label}</span>
             </label>)}
@@ -363,7 +366,14 @@ export function TransformationOptions({
               setFolderError(null);
             }}
           />
-          {(requiresCopy || reducesToIcon) && (
+          {hasSvg && (
+            <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
+              {workflow === "resize"
+                ? "Use Create Copies to save resized SVGs as PNG files and keep the original vectors."
+                : "Use Create Copies to keep the original SVGs. Exports are raster images."}
+            </p>
+          )}
+          {copiesOnly && (!hasSvg || hasMultipleIconImages) && (
             <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
               {copyProtectionNotice(workflow, settings.outputFormat, hasMultipleIconImages, reducesToIcon)}
             </p>

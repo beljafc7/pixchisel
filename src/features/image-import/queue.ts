@@ -1,5 +1,15 @@
 import type { ImageInspectionResult, ThumbnailResult } from "../../types/image";
+import type { WorkflowMode } from "../workflows/workflow";
 import type { ImageQueueItem } from "./types";
+
+export function inspectionForWorkflow(result: ImageInspectionResult, workflow: WorkflowMode): ImageInspectionResult {
+  if (workflow !== "compress" || result.status !== "ready" || result.image.format !== "svg") return result;
+  const { path, filename, extension } = result.image;
+  return {
+    status: "error", path, filename, extension,
+    error: { code: "unsupportedFormat", message: "SVG compression is unavailable. Use Convert or Resize to export a copy." },
+  };
+}
 
 export function addInspectionResults(
   queue: ImageQueueItem[],
