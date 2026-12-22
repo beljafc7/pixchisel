@@ -329,6 +329,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Avif => "avif",
         OutputFormat::Tiff => "tiff",
         OutputFormat::Gif => "gif",
+        OutputFormat::Ico => "ico",
     }
 }
 
@@ -560,7 +561,7 @@ fn map_transform_error(error: TransformError) -> WriteImageError {
     if error == TransformError::RequiresCopy {
         WriteImageError::new(
             WriteImageErrorCode::UnsafeSourceDestination,
-            "Choose Create Copies to preserve the original photo and its extra image data.",
+            "Choose Create Copies to preserve the original resolution and any extra image data.",
         )
     } else if error == TransformError::HeicDecodeFailed {
         WriteImageError::new(
@@ -576,6 +577,11 @@ fn map_transform_error(error: TransformError) -> WriteImageError {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
             "This TIFF image is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::IcoSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "ICO images can be up to 256 pixels per side. Choose smaller dimensions.",
         )
     } else if error == TransformError::GifSizeLimit {
         WriteImageError::new(
@@ -1048,6 +1054,78 @@ mod tests {
             layout: heic_rs::PixelLayout::Rgba8,
         };
         heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn ico_compression_creates_a_smaller_copy_and_skips_equal_output() {
+        let root = TestDirectory::new();
+        let source = root.0.join("badge.ico");
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(32, 32)
+            .write_to(&mut bytes, image::ImageFormat::Ico)
+            .unwrap();
+        let mut original = bytes.into_inner();
+        original.extend_from_slice(&[0; 512]);
+        fs::write(&source, &original).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        job.operation = WriteOperation::Compress;
+        let copy = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(copy, root.0.join("badge (1).ico"));
+        assert_eq!(fs::read(&source).unwrap(), original);
+        let optimized = fs::read(&copy).unwrap();
+        assert!(optimized.len() < original.len());
+        job.source_path = copy.clone();
+        job.destination = WriteDestination::ReplaceOriginal;
+        assert!(matches!(
+            write_transformed_image(job).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Ico,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(&copy).unwrap(), optimized);
+    }
+
+    #[test]
+    fn replacing_a_multi_image_ico_or_downscaling_an_original_to_ico_is_blocked() {
+        use image::codecs::ico::{IcoEncoder, IcoFrame};
+        let root = TestDirectory::new();
+        let icon = root.0.join("badge.ico");
+        let large = root.0.join("photo.png");
+        DynamicImage::new_rgb8(257, 10).save(&large).unwrap();
+        let frames = [16, 32].map(|n| {
+            IcoFrame::as_png(
+                &vec![70; (n * n * 4) as usize],
+                n,
+                n,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap()
+        });
+        let mut bytes = Vec::new();
+        IcoEncoder::new(&mut bytes).encode_images(&frames).unwrap();
+        fs::write(&icon, bytes).unwrap();
+        for (source, format) in [(icon, OutputFormat::Png), (large, OutputFormat::Ico)] {
+            let before = fs::read(&source).unwrap();
+            let job = request(
+                source.clone(),
+                root.0.clone(),
+                format,
+                ConflictPolicy::Overwrite,
+            );
+            assert_eq!(
+                write_transformed_image(job).unwrap_err().code,
+                WriteImageErrorCode::UnsafeSourceDestination
+            );
+            assert_eq!(fs::read(&source).unwrap(), before);
+        }
+        assert!(!root.0.join("badge.png").exists());
+        assert!(!root.0.join("photo.ico").exists());
     }
 
     #[test]

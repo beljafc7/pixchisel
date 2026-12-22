@@ -159,9 +159,31 @@ describe("sidebar content order", () => {
       workspaceResetVersion={0}
     />);
     expect(markup).toContain("Use Create Copies");
-    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff", "gif"]) {
+    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff", "gif", "ico"]) {
       expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
     }
+  });
+
+  it.each([
+    ["compress", "All icon sizes are preserved."],
+    ["convert", "Only the largest icon is exported."],
+    ["resize", "Only the largest icon is exported."],
+  ] as const)("explains multi-image ICO handling in %s", (workflow, message) => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow={workflow}
+      requiresCopy
+      hasMultipleIconImages
+      readyPaths={["/input/icon.ico"]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    expect(markup).toContain("Use Create Copies for multi-image ICO files.");
+    expect(markup).toContain(message);
   });
 
   it("places the local-processing reassurance after the primary action", () => {

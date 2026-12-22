@@ -2,6 +2,7 @@ mod avif;
 mod discover;
 mod heic;
 mod heif;
+mod ico;
 mod inspect;
 mod static_gif;
 mod thumbnail;

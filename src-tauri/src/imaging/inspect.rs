@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::{heif, static_gif, tiff, transform::TransformError};
+use super::{heif, ico, static_gif, tiff, transform::TransformError};
 use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
@@ -21,6 +21,7 @@ pub enum SupportedImageFormat {
     Avif,
     Tiff,
     Gif,
+    Ico,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -104,6 +105,7 @@ pub(super) enum ImageSource {
     Heif(heif::Photo),
     Tiff(Box<tiff::Page>),
     Gif(static_gif::Still),
+    Ico(ico::Icon),
 }
 
 impl ImageSource {
@@ -117,6 +119,11 @@ impl ImageSource {
         let reader = ImageReader::new(input)
             .with_guessed_format()
             .map_err(map_io_error)?;
+        if reader.format() == Some(ImageFormat::Ico) {
+            return ico::Icon::read(reader.into_inner())
+                .map(Self::Ico)
+                .map_err(map_ico_error);
+        }
         if reader.format() == Some(ImageFormat::Gif) {
             return static_gif::Still::read(reader.into_inner())
                 .map(Self::Gif)
@@ -140,6 +147,7 @@ impl ImageSource {
             Self::Heif(photo) => photo.format,
             Self::Tiff(_) => SupportedImageFormat::Tiff,
             Self::Gif(_) => SupportedImageFormat::Gif,
+            Self::Ico(_) => SupportedImageFormat::Ico,
         }
     }
 
@@ -147,6 +155,7 @@ impl ImageSource {
         match self {
             Self::Heif(photo) => photo.requires_copy,
             Self::Tiff(page) => page.requires_copy,
+            Self::Ico(icon) => icon.images.len() > 1,
             Self::Standard(..) | Self::Gif(_) => false,
         }
     }
@@ -157,6 +166,7 @@ impl ImageSource {
             Self::Heif(photo) => Ok(photo.dimensions),
             Self::Tiff(page) => Ok(page.dimensions),
             Self::Gif(still) => Ok(still.dimensions),
+            Self::Ico(icon) => Ok((icon.primary().width(), icon.primary().height())),
         }
     }
 
@@ -165,6 +175,7 @@ impl ImageSource {
             Self::Heif(photo) => photo.decode(),
             Self::Tiff(page) => page.decode(),
             Self::Gif(still) => Ok(still.decode()),
+            Self::Ico(icon) => Ok(icon.into_primary()),
             Self::Standard(_, reader) => {
                 let mut decoder = reader
                     .into_decoder()
@@ -288,7 +299,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, or static GIF image.",
+        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, or ICO image.",
     )
 }
 
@@ -307,6 +318,25 @@ fn map_io_error(error: io::Error) -> InspectImageError {
             "The selected file could not be read.",
         ),
     }
+}
+
+fn map_ico_error(error: ico::Error) -> InspectImageError {
+    use InspectImageErrorCode::{InvalidImage, UnsupportedFormat};
+    let (code, message) = match error {
+        ico::Error::TooLarge => (
+            InvalidImage,
+            "ICO files are limited to 64 images and 32 MiB of icon data.",
+        ),
+        ico::Error::Unsupported => (
+            UnsupportedFormat,
+            "Choose an ICO with static images and up to 8 bits per channel.",
+        ),
+        ico::Error::Invalid => (
+            InvalidImage,
+            "The ICO file is damaged or contains an invalid icon.",
+        ),
+    };
+    InspectImageError::new(code, message)
 }
 
 fn map_gif_error(error: static_gif::Error) -> InspectImageError {
@@ -526,6 +556,37 @@ mod tests {
             assert_eq!(result.format, SupportedImageFormat::Avif);
             assert_eq!(result.requires_copy, protected);
         }
+    }
+
+    #[test]
+    fn ico_inspection_uses_content_and_protects_multiple_entries() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("logo.dat");
+        let images = [
+            DynamicImage::new_rgba8(24, 24),
+            DynamicImage::new_rgba8(128, 64),
+        ];
+        for count in [1, 2] {
+            let bytes = crate::imaging::ico::encode(&images[..count], false, &|| false).unwrap();
+            fs::write(&path, bytes).unwrap();
+            let info = inspect_image_file(&path).unwrap();
+            assert_eq!(info.format, SupportedImageFormat::Ico);
+            assert_eq!(info.requires_copy, count == 2);
+            assert_eq!(
+                (info.width, info.height),
+                if count == 1 { (24, 24) } else { (128, 64) }
+            );
+        }
+        fs::write(&path, [0, 0, 1, 0, 0, 0]).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
+        fs::write(&path, [0, 0, 2, 0, 1, 0]).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::UnsupportedFormat
+        );
     }
 
     #[test]

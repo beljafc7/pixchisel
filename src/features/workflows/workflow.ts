@@ -18,6 +18,7 @@ export const conversionQuality: Record<ConversionFormat, number> = {
   avif: 75,
   tiff: 92,
   gif: 92,
+  ico: 92,
 };
 export const RESIZE_QUALITY = 92;
 
@@ -71,7 +72,7 @@ export function createResizeSettings(resize: ResizeWorkflowSettings): BatchSetti
 
 export const workflowCopy: Record<WorkflowMode, { title: string; headline: string; accent: string; intro: string; description: string; resultVerb: string }> = {
   compress: { title: "Compress Images", headline: "Smaller images.", accent: "Same great quality.", intro: "Choose fidelity-first Standard or a much smaller Maximum result. Everything stays on your device.", description: "Reduce size", resultVerb: "compressed" },
-  convert: { title: "Convert Images", headline: "Convert images.", accent: "Any format, instantly.", intro: "Convert a batch of images to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, or static GIF.", description: "Change format", resultVerb: "converted" },
+  convert: { title: "Convert Images", headline: "Convert images.", accent: "Any format, instantly.", intro: "Convert a batch of images to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, static GIF, or ICO.", description: "Change format", resultVerb: "converted" },
   resize: { title: "Resize Images", headline: "Resize images.", accent: "Perfect dimensions.", intro: "Resize by width, height, fit, or percentage. Non-destructive and fast.", description: "Dimensions", resultVerb: "resized" },
 };
 

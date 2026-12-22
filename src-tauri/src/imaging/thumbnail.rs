@@ -498,6 +498,31 @@ mod tests {
     }
 
     #[test]
+    fn ico_thumbnail_uses_the_largest_entry_with_transparency() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("site.ICO");
+        let images = [
+            DynamicImage::new_rgb8(16, 16),
+            DynamicImage::new_rgba8(256, 128),
+        ];
+        fs::write(
+            &path,
+            crate::imaging::ico::encode(&images, false, &|| false).unwrap(),
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![path], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected an ICO thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().to_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(0, 0)[3], 0);
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn gif_thumbnail_preserves_aspect_and_alpha() {
         let (root, cache) = test_cache();
         fs::create_dir_all(&root).unwrap();

@@ -38,6 +38,9 @@ pub(super) fn encode_image_with_resolution(
     should_cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, TransformError> {
     match format {
+        OutputFormat::Ico => {
+            crate::imaging::ico::encode(std::slice::from_ref(image), quality == 45, should_cancel)
+        }
         OutputFormat::Gif => {
             crate::imaging::static_gif::encode(image, quality == 45, should_cancel)
         }
@@ -134,7 +137,7 @@ fn encode_png_with_resolution(
     oxipng::optimize_from_memory(&encoded, &options).map_err(|_| TransformError::EncodeFailed)
 }
 
-fn encode_lossless_png(
+pub(in crate::imaging) fn encode_lossless_png(
     rgba: &image::RgbaImage,
     width: u32,
     height: u32,

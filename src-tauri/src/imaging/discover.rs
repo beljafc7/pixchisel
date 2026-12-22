@@ -99,6 +99,7 @@ fn has_supported_extension(path: &Path) -> bool {
                     | "tif"
                     | "tiff"
                     | "gif"
+                    | "ico"
             )
         })
 }
@@ -151,6 +152,7 @@ mod tests {
         let bmp = directory.file("nested/map.BmP");
         let avif = directory.file("art.AvIf");
         let gif = directory.file("drawing.GiF");
+        let ico = directory.file("icon.IcO");
         let tif = directory.file("scan.TIF");
         let tiff = directory.file("scan.TiFf");
         let heic = directory.file("phone.HEIC");
@@ -164,7 +166,7 @@ mod tests {
         let result = discover_image_paths(vec![directory.0.clone()]).unwrap();
         assert_eq!(
             result,
-            vec![avif, gif, webp, png, bmp, heic, heif, jpg, tif, tiff]
+            vec![avif, gif, ico, webp, png, bmp, heic, heif, jpg, tif, tiff]
         );
     }
 

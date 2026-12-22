@@ -37,6 +37,7 @@ describe("batch settings", () => {
     expect(isQualityApplicable("bmp")).toBe(false);
     expect(isQualityApplicable("tiff")).toBe(false);
     expect(isQualityApplicable("gif")).toBe(false);
+    expect(isQualityApplicable("ico")).toBe(false);
     expect(isQualityApplicable("original")).toBe(false);
   });
 

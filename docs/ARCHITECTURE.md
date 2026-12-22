@@ -43,11 +43,11 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82, HEIC/AVIF quality 60, lossless PNG, BMP, and TIFF optimization,
+JPEG/WebP quality 82, HEIC/AVIF quality 60, lossless PNG, BMP, TIFF, and ICO optimization,
 and GIF palette compaction.
 Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
-for PNG, and optional color reduction for GIF and opaque BMP. Convert disables resize
-and uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
+for PNG, and optional color reduction for GIF and opaque BMP. Convert fits oversized ICO outputs to 256 × 256 pixels and otherwise keeps
+source dimensions. It uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
 Resize preserves format at internal quality 75 for HEIC and AVIF and 92 otherwise.
 
 ## Version metadata
@@ -93,7 +93,7 @@ remain colocated rather than being split into global folders by file type.
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
 the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
-WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, and GIF extensions as an initial filter, are sorted by full path, and then enter the
+WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, GIF, and ICO extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -184,7 +184,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, or GIF from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, or ICO from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -250,6 +250,23 @@ The GIF encoder maps alpha below 128 to one transparent palette entry. It
 tries exact indexing first and uses NeuQuant for more than 256 colors.
 Transparent pixels stay out of the quantizer. Maximum also tries 128 entries
 and keeps the smaller file. Conversion and resize use the full palette.
+
+ICO inspection validates the directory and decodes each bounded entry.
+The reader caps files and cumulative payloads at 32 MiB, rejects more than
+64 entries, and checks each decoded dimension against the directory. A zero
+dimension byte represents 256 pixels. Static PNG entries support up to 8 bits
+per channel. The ICO decoder handles bitmap entries and their AND masks.
+The largest pixel area determines the primary image, with declared depth as
+a tiebreaker. Thumbnails, conversions to other formats, and resize use this image.
+
+ICO compression and ICO-to-ICO conversion retain all entries in directory
+order. Each entry uses a 32-bit RGBA PNG. Oxipng preset 2 runs with color
+and bit-depth reductions disabled. Maximum also tries preset 4 and keeps the
+smaller result per entry. The writer checks the size of the complete file.
+Conversions fit larger images proportionally within 256 × 256 pixels. Explicit
+resize targets above that limit fail before allocating the resized image.
+The interface and native writer require copies for multi-entry ICO sources
+and conversions that would reduce the original resolution.
 
 BMP output uses the image crate's RGB24 and RGBA32 encoders. For opaque
 Compress inputs, the encoder compares the cost of the palette against row
@@ -346,7 +363,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, and GIF. Convert and Resize may
+applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, GIF, and ICO. Convert and Resize may
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -369,7 +386,7 @@ an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
 JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF,
-`.avif` for AVIF, `.tiff` for TIFF, and `.gif` for GIF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
+`.avif` for AVIF, `.tiff` for TIFF, `.gif` for GIF, and `.ico` for ICO. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
 a race from overwriting a newly appeared destination. If the destination
@@ -514,7 +531,7 @@ pool. This feature also pulls in Heifer's HEVC dependencies. HEIC processing
 continues to use `heic-rs`.
 
 PixChisel uses the pure-Rust `image` crate with default features disabled and only
-the `jpeg`, `png`, `webp`, `bmp`, and `tiff` features enabled. It provides content-based format
+the `jpeg`, `png`, `webp`, `bmp`, `tiff`, and `ico` features enabled. It provides content-based format
 detection and header-level dimension inspection without decoding the full pixel
 buffer. It is mature, actively maintained, dual-licensed under MIT or Apache-2.0,
 and introduces no native system library requirement on macOS or Windows.

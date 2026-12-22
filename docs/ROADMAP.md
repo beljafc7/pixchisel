@@ -247,7 +247,7 @@ Windows alpha support, verify on a supported Windows installation:
 - [x] AVIF still image import, thumbnails, conversion, compression, and resize in the development build.
 - [x] Single-page TIFF import, thumbnails, conversion, lossless compression, and resize in the development build.
 - [x] Static GIF import, thumbnails, conversion, compression, and resize in the development build.
-- [ ] ICO support.
+- [x] ICO import, thumbnails, conversion, lossless multi-size compression, and resize in the development build.
 - [ ] SVG import and raster export.
 
 Validate each format independently, including safe handling of unsupported

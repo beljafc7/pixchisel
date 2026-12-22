@@ -77,7 +77,7 @@ fn setting_dimension(value: i64) -> Result<u32, ResizeError> {
     u32::try_from(value).map_err(|_| ResizeError::ArithmeticOverflow)
 }
 
-fn fit_within(
+pub(super) fn fit_within(
     source: Dimensions,
     max_width: u32,
     max_height: u32,

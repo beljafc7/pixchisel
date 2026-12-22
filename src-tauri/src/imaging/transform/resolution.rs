@@ -26,7 +26,8 @@ pub fn read_physical_resolution(path: &Path, format: OutputFormat) -> Option<Phy
         OutputFormat::Jpeg => read_jpeg_resolution(path),
         OutputFormat::Png => read_png_resolution(path),
         OutputFormat::Bmp => read_bmp_resolution(path),
-        OutputFormat::Gif
+        OutputFormat::Ico
+        | OutputFormat::Gif
         | OutputFormat::Tiff
         | OutputFormat::Webp
         | OutputFormat::Heic

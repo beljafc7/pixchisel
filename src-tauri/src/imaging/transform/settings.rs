@@ -15,6 +15,7 @@ pub enum OutputFormat {
     Avif,
     Tiff,
     Gif,
+    Ico,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -169,6 +170,10 @@ mod tests {
 
     #[test]
     fn every_enum_value_uses_the_typescript_spelling() {
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Ico).unwrap(),
+            json!("ico")
+        );
         assert_eq!(
             serde_json::to_value(OutputFormat::Gif).unwrap(),
             json!("gif")

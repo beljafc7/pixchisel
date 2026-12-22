@@ -14,6 +14,7 @@ import {
   createDefaultBatchSettings,
   MAX_DIMENSION,
   MAX_PERCENTAGE,
+  type OutputFormat,
   type ResizeMode,
   type ResizeValueKey,
 } from "./settings";
@@ -55,6 +56,8 @@ interface TransformationOptionsProps {
   workflow: WorkflowMode;
   readyPaths: string[];
   requiresCopy?: boolean;
+  hasMultipleIconImages?: boolean;
+  exceedsIconSize?: boolean;
   queuePaths: string[];
   processingStates: Record<string, FileProcessingState>;
   onBatchStart: (paths: string[], resetAll: boolean) => void;
@@ -71,10 +74,22 @@ const resizeModes: Array<{ value: Exclude<ResizeMode, "none">; label: string }> 
   { value: "percentage", label: "Percentage" },
 ];
 
+function copyProtectionNotice(workflow: WorkflowMode, format: OutputFormat, multipleIcons: boolean, reducesToIcon: boolean) {
+  if (multipleIcons) {
+    return workflow === "compress" || format === "ico"
+      ? "Use Create Copies for multi-image ICO files. All icon sizes are preserved."
+      : "Use Create Copies for multi-image ICO files. Only the largest icon is exported.";
+  }
+  if (reducesToIcon) return "Use Create Copies to keep your full-resolution originals.";
+  return "Use Create Copies to protect originals with high bit depth, color profiles, or extra image data that may be lost.";
+}
+
 export function TransformationOptions({
   workflow,
   readyPaths,
   requiresCopy = false,
+  hasMultipleIconImages = false,
+  exceedsIconSize = false,
   queuePaths,
   processingStates,
   onBatchStart,
@@ -113,7 +128,8 @@ export function TransformationOptions({
     () => resolveCopyDestination(readyPaths, output.outputDirectory),
     [output.outputDirectory, readyPaths],
   );
-  const unsafeReplacement = requiresCopy && output.saveMode === "replaceOriginals";
+  const reducesToIcon = settings.outputFormat === "ico" && exceedsIconSize;
+  const unsafeReplacement = (requiresCopy || reducesToIcon) && output.saveMode === "replaceOriginals";
   const futureProcessingReady = !unsafeReplacement && isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
   const completedCount = lastBatchPaths.filter((path) => isTerminalState(processingStates[path])).length;
   const progressPercentage = lastBatchPaths.length === 0
@@ -291,13 +307,14 @@ export function TransformationOptions({
 
         {workflow === "convert" && <fieldset className="option-group option-group--wide">
           <legend>Format</legend>
-          <div className="segmented-control segmented-control--two">
+          <div className="segmented-control segmented-control--formats">
             {imageFormats.map((format) => <label key={format.value}>
               <input type="radio" name="conversion-format" value={format.value} checked={conversionFormat === format.value} disabled={isRunning} onChange={() => { invalidateResults(); setConversionFormat(format.value); }} />
               <span>{format.label}</span>
             </label>)}
           </div>
           {conversionFormat === "heic" && <p className="field-note">Saves an 8-bit HEIC photo (.heic).</p>}
+          {conversionFormat === "ico" && <p className="field-note">ICO fits images within 256 × 256 px without cropping or enlarging them.</p>}
           {conversionFormat === "gif" && <p className="field-note">Static GIFs support up to 256 colors. Pixels are either fully transparent or fully opaque.</p>}
           {conversionFormat === "tiff" && <p className="field-note">Saves a single-page TIFF with lossless compression (.tiff).</p>}
           {conversionFormat === "avif" && <p className="field-note">Saves an 8-bit AVIF image (.avif).</p>}
@@ -346,9 +363,9 @@ export function TransformationOptions({
               setFolderError(null);
             }}
           />
-          {requiresCopy && (
+          {(requiresCopy || reducesToIcon) && (
             <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
-              Use Create Copies to protect originals with high bit depth, color profiles, or extra image data that may be lost.
+              {copyProtectionNotice(workflow, settings.outputFormat, hasMultipleIconImages, reducesToIcon)}
             </p>
           )}
           {folderError && <p className="field-error" role="alert">{folderError}</p>}

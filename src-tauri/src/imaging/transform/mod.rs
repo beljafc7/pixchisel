@@ -13,6 +13,7 @@ use serde::Serialize;
 #[cfg(test)]
 use encode::encode_image;
 use encode::encode_image_with_resolution;
+pub(super) use encode::encode_lossless_png;
 use resize::{calculate_target, Dimensions, ResizeError};
 use resolution::read_physical_resolution;
 pub use settings::{
@@ -88,6 +89,7 @@ pub enum TransformError {
     TiffDecodeFailed,
     TiffSizeLimit,
     GifSizeLimit,
+    IcoSizeLimit,
     RequiresCopy,
     EncodeFailed,
 }
@@ -138,7 +140,19 @@ pub fn transform_image_with_progress_and_cancellation(
     } else {
         read_physical_resolution(path, input_format)
     };
-    let mut image = source.decode()?;
+    // Keep every size in order for ICO-to-ICO writes without resizing.
+    let (mut image, icon_set) = match source {
+        ImageSource::Ico(icon)
+            if matches!(
+                settings.output_format,
+                OutputFormat::Original | OutputFormat::Ico
+            ) && settings.resize.mode == ResizeMode::None
+                && icon.images.len() > 1 =>
+        {
+            (icon.primary().clone(), Some(icon))
+        }
+        source => (source.decode()?, None),
+    };
 
     if should_cancel() {
         return Err(TransformError::Cancelled);
@@ -150,7 +164,7 @@ pub fn transform_image_with_progress_and_cancellation(
         width: image.width(),
         height: image.height(),
     };
-    let target = calculate_target(original, settings).map_err(map_resize_error)?;
+    let mut target = calculate_target(original, settings).map_err(map_resize_error)?;
     let output_format = match settings.output_format {
         OutputFormat::Original => input_format,
         selected => selected,
@@ -169,6 +183,17 @@ pub fn transform_image_with_progress_and_cancellation(
         && !super::static_gif::within_limits(target.width, target.height)
     {
         return Err(TransformError::GifSizeLimit);
+    }
+    if output_format == OutputFormat::Ico && target.width.max(target.height) > super::ico::MAX_SIDE
+    {
+        if settings.resize.mode != ResizeMode::None {
+            return Err(TransformError::IcoSizeLimit);
+        }
+        if replace_original {
+            return Err(TransformError::RequiresCopy);
+        }
+        target = resize::fit_within(original, super::ico::MAX_SIDE, super::ico::MAX_SIDE)
+            .map_err(map_resize_error)?;
     }
     if target != original {
         image = image.resize_exact(target.width, target.height, FilterType::Lanczos3);
@@ -190,7 +215,7 @@ pub fn transform_image_with_progress_and_cancellation(
         }
     } else if matches!(
         output_format,
-        OutputFormat::Bmp | OutputFormat::Tiff | OutputFormat::Gif
+        OutputFormat::Bmp | OutputFormat::Tiff | OutputFormat::Gif | OutputFormat::Ico
     ) && (settings.output_format != OutputFormat::Original
         || settings.resize.mode != ResizeMode::None)
     {
@@ -200,14 +225,18 @@ pub fn transform_image_with_progress_and_cancellation(
         u8::try_from(settings.quality).map_err(|_| TransformError::EncodeFailed)?
     };
     on_stage(ProcessingStage::Encoding);
-    let bytes = encode_image_with_resolution(
-        &image,
-        output_format,
-        quality,
-        physical_resolution,
-        tiff_density.as_ref(),
-        &should_cancel,
-    )?;
+    let bytes = if let Some(icon) = icon_set {
+        super::ico::encode(&icon.images, quality == 45, &should_cancel)?
+    } else {
+        encode_image_with_resolution(
+            &image,
+            output_format,
+            quality,
+            physical_resolution,
+            tiff_density.as_ref(),
+            &should_cancel,
+        )?
+    };
     if should_cancel() {
         return Err(TransformError::Cancelled);
     }
@@ -256,6 +285,7 @@ fn output_for_source(format: SupportedImageFormat) -> OutputFormat {
         SupportedImageFormat::Avif => OutputFormat::Avif,
         SupportedImageFormat::Tiff => OutputFormat::Tiff,
         SupportedImageFormat::Gif => OutputFormat::Gif,
+        SupportedImageFormat::Ico => OutputFormat::Ico,
     }
 }
 
@@ -326,6 +356,7 @@ mod tests {
             OutputFormat::Avif => "avif",
             OutputFormat::Tiff => "tiff",
             OutputFormat::Gif => "gif",
+            OutputFormat::Ico => "ico",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -348,6 +379,7 @@ mod tests {
             | OutputFormat::Heic
             | OutputFormat::Avif
             | OutputFormat::Gif
+            | OutputFormat::Ico
             | OutputFormat::Tiff => encode_image(
                 &DynamicImage::ImageRgba8(image.clone()),
                 format,
@@ -486,6 +518,99 @@ mod tests {
                 vertical: 11_811,
                 unit: resolution::ResolutionUnit::Meters,
             })
+        );
+    }
+
+    #[test]
+    fn ico_converts_both_ways_without_enlarging_small_images() {
+        let pixels = RgbaImage::from_fn(48, 32, |x, y| {
+            Rgba([x as u8, y as u8, 120, if x < 16 { 0 } else { 255 }])
+        });
+        let source = write_source(OutputFormat::Ico, &pixels);
+        for format in [
+            OutputFormat::Jpeg,
+            OutputFormat::Png,
+            OutputFormat::Webp,
+            OutputFormat::Bmp,
+            OutputFormat::Heic,
+            OutputFormat::Avif,
+            OutputFormat::Tiff,
+            OutputFormat::Gif,
+        ] {
+            let converted = transform_image(&source.0, &settings(format)).unwrap();
+            assert_eq!(converted.metadata.input_format, OutputFormat::Ico);
+            let file = test_path("dat");
+            fs::write(&file.0, converted.bytes).unwrap();
+            let back = transform_image(&file.0, &settings(OutputFormat::Ico)).unwrap();
+            assert_eq!(back.metadata.input_format, format);
+            let result = image::load_from_memory(&back.bytes).unwrap().into_rgba8();
+            assert_eq!(result.dimensions(), pixels.dimensions());
+            assert_eq!(
+                result.get_pixel(2, 3)[3],
+                if format == OutputFormat::Jpeg { 255 } else { 0 }
+            );
+            assert_eq!(result.get_pixel(45, 3)[3], 255);
+            if format == OutputFormat::Png {
+                assert_eq!(result, pixels);
+            }
+        }
+    }
+
+    #[test]
+    fn ico_fits_large_conversions_and_rejects_oversized_resize_requests() {
+        let source = write_source(OutputFormat::Png, &RgbaImage::new(300, 600));
+        let converted = transform_image(&source.0, &settings(OutputFormat::Ico)).unwrap();
+        assert_eq!(
+            (
+                converted.metadata.output_width,
+                converted.metadata.output_height
+            ),
+            (128, 256)
+        );
+        let icon = test_path("ico");
+        fs::write(&icon.0, converted.bytes).unwrap();
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Height;
+        options.resize.height = 64;
+        let resized = transform_image(&icon.0, &options).unwrap();
+        assert_eq!(
+            image::load_from_memory(&resized.bytes)
+                .unwrap()
+                .into_rgba8()
+                .dimensions(),
+            (32, 64)
+        );
+        options.allow_upscaling = true;
+        options.resize.height = 257;
+        assert_eq!(
+            transform_image(&icon.0, &options).unwrap_err(),
+            TransformError::IcoSizeLimit
+        );
+    }
+
+    #[test]
+    fn ico_compression_preserves_all_sizes_and_resize_exports_only_the_largest() {
+        use crate::imaging::ico::{encode, Icon};
+        let images = [
+            DynamicImage::new_rgba8(16, 16),
+            DynamicImage::new_rgba8(64, 32),
+        ];
+        let path = test_path("ico");
+        fs::write(&path.0, encode(&images, false, &|| false).unwrap()).unwrap();
+        for format in [OutputFormat::Original, OutputFormat::Ico] {
+            let result = transform_image(&path.0, &settings(format)).unwrap();
+            assert_eq!(
+                Icon::read(Cursor::new(result.bytes)).unwrap().images,
+                images
+            );
+        }
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 32;
+        let result = transform_image(&path.0, &options).unwrap();
+        assert_eq!(
+            Icon::read(Cursor::new(result.bytes)).unwrap().images,
+            [DynamicImage::new_rgba8(32, 16)]
         );
     }
 

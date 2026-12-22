@@ -656,6 +656,11 @@ input:focus-visible {
 
 .segmented-control { display: grid; gap: 6px; }
 
+.segmented-control--formats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .segmented-control--two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -686,6 +691,7 @@ input:focus-visible {
   font-size: 13px;
 }
 
+.segmented-control--formats span,
 .segmented-control--two span {
   justify-content: center;
   padding-inline: 6px;

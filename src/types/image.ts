@@ -7,6 +7,7 @@ export const imageFormats = [
   { value: "avif", label: "AVIF", extensions: ["avif"] },
   { value: "tiff", label: "TIFF", extensions: ["tif", "tiff"] },
   { value: "gif", label: "GIF", importLabel: "GIF (static)", extensions: ["gif"] },
+  { value: "ico", label: "ICO", extensions: ["ico"] },
 ] as const;
 
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];

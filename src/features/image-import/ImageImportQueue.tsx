@@ -170,6 +170,8 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
         <WorkflowSelector activeMode={workflow} disabled={isBatchRunning} onSelect={changeWorkflow} />
         <TransformationOptions
           workflow={workflow}
+          hasMultipleIconImages={queue.some((item) => item.status === "ready" && item.format === "ico" && item.requiresCopy)}
+          exceedsIconSize={queue.some((item) => item.status === "ready" && Math.max(item.width, item.height) > 256)}
           requiresCopy={queue.some((item) => item.status === "ready" && item.requiresCopy)}
           readyPaths={queue.filter((item) => item.status === "ready").map((item) => item.path)}
           queuePaths={queue.map((item) => item.id)}

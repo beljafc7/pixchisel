@@ -13,10 +13,12 @@ destination preflight, and native output-folder opening.
 The macOS `x86_64` application and DMG have been validated locally. Windows and
 native Apple Silicon builds require platform-specific runtime and installer QA.
 
-The 0.6.0 development build adds BMP, HEIC/HEIF, AVIF, single-page TIFF, and static GIF
+The 0.6.0 development build adds BMP, HEIC/HEIF, AVIF, single-page TIFF, static GIF, and ICO
 to import, conversion, compression, and resize. HEIC and AVIF exports are 8-bit.
 TIFF supports 8-bit and 16-bit output with lossless Deflate compression.
-GIF supports up to 256 colors and binary transparency. Animated GIFs are rejected. See the
+GIF supports up to 256 colors and binary transparency. Animated GIFs are rejected.
+ICO compression retains every size. Conversion to another format and resize
+use the largest image. ICO exports fit within 256 × 256 pixels. See the
 [format roadmap](docs/ROADMAP.md#060-format-expansion).
 
 ## Technology
