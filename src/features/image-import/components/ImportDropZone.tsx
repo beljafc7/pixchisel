@@ -29,7 +29,7 @@ export function ImportDropZone({
             <img src={uploadIcon} alt="" />
           </div>
           <h1>Drop images here</h1>
-          <p>or click to browse • {imageFormats.map((format) => format.label).join(", ")}</p>
+          <p>or click to browse • {imageFormats.map((format) => format.value === "heic" ? "HEIC/HEIF" : format.label).join(", ")}</p>
         </>
       )}
       <div className="drop-zone__actions">

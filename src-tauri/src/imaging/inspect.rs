@@ -1,21 +1,23 @@
 use std::{
     fs, io,
-    io::BufReader,
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     sync::{atomic::AtomicUsize, atomic::Ordering, Mutex},
     thread,
 };
 
-use image::{error::ImageError, ImageFormat, ImageReader};
+use super::{heic, transform::TransformError};
+use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SupportedImageFormat {
     Jpeg,
     Png,
     Webp,
     Bmp,
+    Heic,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -42,6 +44,7 @@ pub struct ImageInspection {
     pub width: u32,
     pub height: u32,
     pub file_size_bytes: u64,
+    pub requires_copy: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -93,6 +96,66 @@ impl InspectImageError {
     }
 }
 
+pub(super) enum ImageSource {
+    Standard(SupportedImageFormat, ImageReader<BufReader<fs::File>>),
+    Heic(heic::Photo),
+}
+
+impl ImageSource {
+    pub fn read(file: fs::File) -> Result<Self, InspectImageError> {
+        let mut input = BufReader::new(file);
+        if heic::is_candidate(input.fill_buf().map_err(map_io_error)?) {
+            return heic::Photo::read(&mut input)
+                .map(Self::Heic)
+                .map_err(map_heic_error);
+        }
+        let reader = ImageReader::new(input)
+            .with_guessed_format()
+            .map_err(map_io_error)?;
+        let format = reader
+            .format()
+            .and_then(|f| SupportedImageFormat::try_from(f).ok())
+            .ok_or_else(unsupported_format)?;
+        Ok(Self::Standard(format, reader))
+    }
+
+    pub fn format(&self) -> SupportedImageFormat {
+        match self {
+            Self::Standard(format, _) => *format,
+            Self::Heic(_) => SupportedImageFormat::Heic,
+        }
+    }
+
+    pub fn requires_copy(&self) -> bool {
+        matches!(self, Self::Heic(photo) if photo.requires_copy)
+    }
+
+    fn dimensions(self) -> Result<(u32, u32), InspectImageError> {
+        match self {
+            Self::Standard(_, reader) => reader.into_dimensions().map_err(map_image_error),
+            Self::Heic(photo) => Ok(photo.dimensions),
+        }
+    }
+
+    pub fn decode(self) -> Result<DynamicImage, TransformError> {
+        match self {
+            Self::Heic(photo) => photo.decode(),
+            Self::Standard(_, reader) => {
+                let mut decoder = reader
+                    .into_decoder()
+                    .map_err(|_| TransformError::DecodeFailed)?;
+                let orientation = decoder
+                    .orientation()
+                    .map_err(|_| TransformError::DecodeFailed)?;
+                let mut image = DynamicImage::from_decoder(decoder)
+                    .map_err(|_| TransformError::DecodeFailed)?;
+                image.apply_orientation(orientation);
+                Ok(image)
+            }
+        }
+    }
+}
+
 pub fn inspect_image_file(path: &Path) -> Result<ImageInspection, InspectImageError> {
     let file = fs::File::open(path).map_err(map_io_error)?;
     let metadata = file.metadata().map_err(map_io_error)?;
@@ -104,15 +167,10 @@ pub fn inspect_image_file(path: &Path) -> Result<ImageInspection, InspectImageEr
         ));
     }
 
-    let reader = ImageReader::new(BufReader::new(file));
-    let reader = reader.with_guessed_format().map_err(map_io_error)?;
-    let format = reader
-        .format()
-        .ok_or_else(unsupported_format)
-        .and_then(|format| {
-            SupportedImageFormat::try_from(format).map_err(|_| unsupported_format())
-        })?;
-    let (width, height) = reader.into_dimensions().map_err(map_image_error)?;
+    let source = ImageSource::read(file)?;
+    let format = source.format();
+    let requires_copy = source.requires_copy();
+    let (width, height) = source.dimensions()?;
 
     let filename = path
         .file_name()
@@ -142,6 +200,7 @@ pub fn inspect_image_file(path: &Path) -> Result<ImageInspection, InspectImageEr
         width,
         height,
         file_size_bytes: metadata.len(),
+        requires_copy,
     })
 }
 
@@ -204,7 +263,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, or BMP image.",
+        "Select a JPEG, PNG, WebP, BMP, or HEIC/HEIF image.",
     )
 }
 
@@ -221,6 +280,24 @@ fn map_io_error(error: io::Error) -> InspectImageError {
         _ => InspectImageError::new(
             InspectImageErrorCode::ReadFailed,
             "The selected file could not be read.",
+        ),
+    }
+}
+
+fn map_heic_error(error: heic::Error) -> InspectImageError {
+    match error {
+        heic::Error::Read(error) => map_io_error(error),
+        heic::Error::Invalid => InspectImageError::new(
+            InspectImageErrorCode::InvalidImage,
+            "The HEIC/HEIF file is damaged or incomplete.",
+        ),
+        heic::Error::Unsupported => InspectImageError::new(
+            InspectImageErrorCode::UnsupportedFormat,
+            "Select a single HEVC-encoded HEIC/HEIF photo.",
+        ),
+        heic::Error::TooLarge => InspectImageError::new(
+            InspectImageErrorCode::InvalidImage,
+            "HEIC photos must be at most 128 MiB, 64 megapixels and 32,768 pixels per side.",
         ),
     }
 }
@@ -318,6 +395,41 @@ mod tests {
             assert_eq!(result.extension, "dat");
             assert!(result.file_size_bytes > 0);
         }
+    }
+
+    #[test]
+    fn inspects_heif_by_content_and_rejects_sequences_avif_and_truncation() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("photo.dat");
+        let mut bytes = crate::imaging::heic::encode(&DynamicImage::new_rgb8(65, 43), 75).unwrap();
+        for brand in [b"heic", b"mif1", b"heix"] {
+            bytes[8..12].copy_from_slice(brand);
+            fs::write(&path, &bytes).unwrap();
+            let image = inspect_image_file(&path).unwrap();
+            assert_eq!(image.format, SupportedImageFormat::Heic);
+            assert_eq!((image.width, image.height), (65, 43));
+            assert!(!image.requires_copy);
+        }
+        for brand in [b"avif", b"msf1", b"hevc"] {
+            bytes[8..12].copy_from_slice(brand);
+            fs::write(&path, &bytes).unwrap();
+            assert_eq!(
+                inspect_image_file(&path).unwrap_err().code,
+                InspectImageErrorCode::UnsupportedFormat
+            );
+        }
+        bytes[8..12].copy_from_slice(b"heic");
+        fs::write(&path, &bytes[..16]).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
+        bytes.extend_from_slice(b"\x00\x00\x00\x08moov");
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::UnsupportedFormat
+        );
     }
 
     #[test]

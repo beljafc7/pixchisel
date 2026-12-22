@@ -159,6 +159,20 @@ describe("output settings", () => {
     expect(() => parseWriteImageResult({ ...written, outputFormat: "unknown" })).toThrow();
   });
 
+  it("accepts HEIF input and HEIC output as a single format", () => {
+    const result = {
+      status: "written", sourcePath: "/input/phone.heif", outputPath: "/output/phone.heic",
+      inputFormat: "heic", outputFormat: "heic", metadataDisposition: "removed",
+      originalWidth: 3024, originalHeight: 4032, outputWidth: 3024, outputHeight: 4032,
+      originalSizeBytes: 3100000, outputSizeBytes: 2700000, encodedSizeBytes: 2700000,
+    };
+    expect(parseWriteImageResult(result)).toEqual(result);
+    expect(parseWriteImageResult({
+      status: "notSmaller", sourcePath: result.sourcePath, outputFormat: "heic",
+      originalSizeBytes: 2700000, candidateSizeBytes: 2800000,
+    }).status).toBe("notSmaller");
+  });
+
   it("rejects malformed written results before they reach React rendering", () => {
     expect(() => parseWriteImageResult({ status: "written", outputPath: "/output/photo.jpg" }))
       .toThrow("invalid processing result");

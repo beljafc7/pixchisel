@@ -9,8 +9,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::imaging::transform::{
-    detect_input_format, transform_image_with_progress_and_cancellation, BatchSettings,
-    OutputFormat, ProcessingStage, TransformError, TransformationMetadata,
+    transform_image_with_progress_and_cancellation, BatchSettings, OutputFormat, ProcessingStage,
+    TransformError, TransformationMetadata,
 };
 
 const MAX_COPY_ATTEMPTS: u32 = 10_000;
@@ -162,27 +162,14 @@ pub fn write_transformed_image_with_progress_and_cancellation(
     };
     report(ProcessingStage::Preparing);
     ensure_not_cancelled(&should_cancel)?;
-    let output_format = match request.settings.output_format {
-        OutputFormat::Original => {
-            detect_input_format(&request.source_path).map_err(map_transform_error)?
-        }
-        selected => selected,
-    };
     let original_size_bytes = fs::metadata(&request.source_path)
         .map_err(|_| transform_failed())?
         .len();
-    let (directory, mut destination, finalization, remove_source_after, create_directory) =
+    let (directory, destination, finalization, remove_source_after, create_directory) =
         match &request.destination {
             WriteDestination::Directory { path } => {
                 validate_output_directory(path)?;
-                let base_destination = output_path(&request.source_path, path, output_format)?;
-                (
-                    path.clone(),
-                    Some(available_copy_path(&base_destination)?),
-                    ConflictPolicy::CreateCopy,
-                    false,
-                    false,
-                )
+                (path.clone(), None, ConflictPolicy::CreateCopy, false, false)
             }
             WriteDestination::AutomaticDirectory { path } => {
                 (path.clone(), None, ConflictPolicy::CreateCopy, false, true)
@@ -203,7 +190,11 @@ pub fn write_transformed_image_with_progress_and_cancellation(
                 let destination = if request.settings.output_format == OutputFormat::Original {
                     request.source_path.clone()
                 } else {
-                    output_path(&request.source_path, &directory, output_format)?
+                    output_path(
+                        &request.source_path,
+                        &directory,
+                        request.settings.output_format,
+                    )?
                 };
                 let changes_path = destination != request.source_path;
                 if changes_path && destination.exists() {
@@ -229,11 +220,14 @@ pub fn write_transformed_image_with_progress_and_cancellation(
     let transformed = transform_image_with_progress_and_cancellation(
         &request.source_path,
         &request.settings,
+        matches!(request.destination, WriteDestination::ReplaceOriginal),
         &mut report,
         &should_cancel,
     )
     .map_err(map_transform_error)?;
     ensure_not_cancelled(&should_cancel)?;
+    // Reuse the decoded format so keep-original writes only read the HEIC container once.
+    let output_format = transformed.metadata.output_format;
     if is_not_smaller(
         request.operation,
         transformed.bytes.len(),
@@ -248,10 +242,13 @@ pub fn write_transformed_image_with_progress_and_cancellation(
     }
     if create_directory {
         create_automatic_output_directory(&directory)?;
-        let base_destination = output_path(&request.source_path, &directory, output_format)?;
-        destination = Some(available_copy_path(&base_destination)?);
     }
-    let destination = destination.expect("every writable destination is resolved before saving");
+    let destination = if let Some(destination) = destination {
+        destination
+    } else {
+        let base_destination = output_path(&request.source_path, &directory, output_format)?;
+        available_copy_path(&base_destination)?
+    };
     report(ProcessingStage::Saving);
     let mut temporary = TemporaryOutput::create(&directory)?;
     temporary.write_all(&transformed.bytes)?;
@@ -328,6 +325,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Png => "png",
         OutputFormat::Webp => "webp",
         OutputFormat::Bmp => "bmp",
+        OutputFormat::Heic => "heic",
     }
 }
 
@@ -556,7 +554,22 @@ fn unique_backup_path(destination: &Path) -> Result<PathBuf, WriteImageError> {
 }
 
 fn map_transform_error(error: TransformError) -> WriteImageError {
-    if error == TransformError::Cancelled {
+    if error == TransformError::HeicRequiresCopy {
+        WriteImageError::new(
+            WriteImageErrorCode::UnsafeSourceDestination,
+            "Choose Create Copies to preserve the original HEIC photo and its extra image data.",
+        )
+    } else if error == TransformError::HeicDecodeFailed {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "This HEIC/HEIF photo is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::HeicSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "HEIC output is limited to 64 megapixels. Choose smaller dimensions.",
+        )
+    } else if error == TransformError::Cancelled {
         WriteImageError::new(
             WriteImageErrorCode::Cancelled,
             "Processing was cancelled before the output was saved.",
@@ -594,7 +607,7 @@ fn display_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::imaging::transform::{ResizeMode, ResizeSettings};
+    use crate::imaging::transform::{detect_input_format, ResizeMode, ResizeSettings};
     use image::{DynamicImage, GenericImageView, Rgba, RgbaImage};
 
     struct TestDirectory(PathBuf);
@@ -1002,6 +1015,82 @@ mod tests {
         );
         assert_eq!(fs::read(&source).unwrap(), before);
         assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
+    fn heic_fixture(image: &DynamicImage, quality: u8) -> Vec<u8> {
+        let source = heic_rs::Image {
+            width: image.width(),
+            height: image.height(),
+            data: image.to_rgba8().into_raw(),
+            layout: heic_rs::PixelLayout::Rgba8,
+        };
+        heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn heif_compression_normalizes_copy_names_and_never_grows() {
+        let root = TestDirectory::new();
+        let path = root.0.join("photo.HEIF");
+        let pixels = DynamicImage::ImageRgba8(RgbaImage::from_fn(130, 96, |x, y| {
+            Rgba([(x * 7 + y) as u8, (y * 23) as u8, (x ^ y) as u8, 255])
+        }));
+        let original = heic_fixture(&pixels, 94);
+        fs::write(&path, &original).unwrap();
+        let mut job = request(
+            path.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        job.operation = WriteOperation::Compress;
+        let standard = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(standard, root.0.join("photo.heic"));
+        job.settings.quality = 45;
+        let maximum = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert!(fs::metadata(&maximum).unwrap().len() < fs::metadata(standard).unwrap().len());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let tiny = heic_fixture(&pixels, 1);
+        fs::write(&path, &tiny).unwrap();
+        job.destination = WriteDestination::ReplaceOriginal;
+        job.settings.quality = 82;
+        assert!(matches!(
+            write_transformed_image(job).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Heic,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(path).unwrap(), tiny);
+    }
+
+    #[test]
+    fn heic_with_auxiliary_data_requires_a_copy_even_when_converting() {
+        let root = TestDirectory::new();
+        let path = root.0.join("aux.heic");
+        let mut bytes = heic_fixture(&DynamicImage::new_rgba8(64, 48), 75);
+        // Give the alpha plane an unknown auxiliary type to simulate data we cannot re-encode.
+        let offset = bytes.windows(4).position(|v| v == b"auxC").unwrap();
+        bytes[offset + 8] = b'x';
+        fs::write(&path, &bytes).unwrap();
+        let replace = request(
+            path.clone(),
+            root.0.clone(),
+            OutputFormat::Jpeg,
+            ConflictPolicy::Overwrite,
+        );
+        assert_eq!(
+            write_transformed_image(replace).unwrap_err().code,
+            WriteImageErrorCode::UnsafeSourceDestination
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!root.0.join("aux.jpg").exists());
+        let copy = request(
+            path,
+            root.0.clone(),
+            OutputFormat::Jpeg,
+            ConflictPolicy::CreateCopy,
+        );
+        assert!(written_path(&write_transformed_image(copy).unwrap()).exists());
     }
 
     #[test]

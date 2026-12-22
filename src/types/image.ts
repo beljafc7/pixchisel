@@ -3,6 +3,7 @@ export const imageFormats = [
   { value: "png", label: "PNG", extensions: ["png"] },
   { value: "webp", label: "WebP", extensions: ["webp"] },
   { value: "bmp", label: "BMP", extensions: ["bmp"] },
+  { value: "heic", label: "HEIC", extensions: ["heic", "heif"] },
 ] as const;
 
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];
@@ -19,6 +20,7 @@ export interface ImageInspection {
   width: number;
   height: number;
   fileSizeBytes: number;
+  requiresCopy?: boolean;
 }
 
 export type InspectImageErrorCode =

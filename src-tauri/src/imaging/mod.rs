@@ -1,4 +1,5 @@
 mod discover;
+mod heic;
 mod inspect;
 mod thumbnail;
 pub mod transform;

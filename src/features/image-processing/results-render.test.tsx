@@ -145,10 +145,11 @@ describe("sidebar content order", () => {
     expect(markup).toContain("may reduce colors in PNG and opaque BMP images");
   });
 
-  it("offers BMP as a conversion target alongside the existing formats", () => {
+  it("offers HEIC as a conversion target and explains copy protection", () => {
     const markup = renderToStaticMarkup(<TransformationOptions
       workflow="convert"
-      readyPaths={[]}
+      requiresCopy
+      readyPaths={["/input/photo.heif"]}
       queuePaths={[]}
       processingStates={{}}
       onBatchStart={() => undefined}
@@ -157,7 +158,8 @@ describe("sidebar content order", () => {
       onResultsInvalidated={() => undefined}
       workspaceResetVersion={0}
     />);
-    for (const format of ["jpeg", "png", "webp", "bmp"]) {
+    expect(markup).toContain("Use Create Copies");
+    for (const format of ["jpeg", "png", "webp", "bmp", "heic"]) {
       expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
     }
   });

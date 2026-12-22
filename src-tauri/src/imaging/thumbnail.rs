@@ -1,14 +1,13 @@
 use std::{
     collections::HashMap,
-    fs,
-    io::{self, BufReader},
+    fs, io,
     path::{Path, PathBuf},
     sync::{atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering, Arc, Mutex},
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageFormat};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
@@ -278,16 +277,10 @@ fn generate_thumbnail(
     }
 
     let file = fs::File::open(source).map_err(map_read_error)?;
-    let reader = ImageReader::new(BufReader::new(file))
-        .with_guessed_format()
-        .map_err(map_read_error)?;
-    let format = reader.format().ok_or_else(decode_error)?;
-    super::inspect::SupportedImageFormat::try_from(format).map_err(|_| decode_error())?;
-
-    let mut decoder = reader.into_decoder().map_err(|_| decode_error())?;
-    let orientation = decoder.orientation().map_err(|_| decode_error())?;
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| decode_error())?;
-    image.apply_orientation(orientation);
+    let image = super::inspect::ImageSource::read(file)
+        .map_err(|_| decode_error())?
+        .decode()
+        .map_err(|_| decode_error())?;
 
     let thumbnail = make_thumbnail(&image);
     let destination = cache.destination();
@@ -484,6 +477,22 @@ mod tests {
                 ..
             }
         ));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn heif_thumbnail_uses_the_same_decoder_as_conversion() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("phone.HEIF");
+        let pixels = DynamicImage::new_rgb8(320, 160);
+        fs::write(&source, crate::imaging::heic::encode(&pixels, 75).unwrap()).unwrap();
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a HEIF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (128, 64));
         drop(cache);
         let _ = fs::remove_dir_all(root);
     }

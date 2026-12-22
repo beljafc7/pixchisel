@@ -69,7 +69,7 @@ export function batchSettingsReducer(
 }
 
 export function isQualityApplicable(format: OutputFormat): boolean {
-  return format === "jpeg" || format === "webp";
+  return format === "jpeg" || format === "webp" || format === "heic";
 }
 
 export function serializeBatchSettings(settings: BatchSettings): BatchSettings {

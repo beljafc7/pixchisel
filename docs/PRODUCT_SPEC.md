@@ -48,7 +48,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 
 - Accept multiple image files through drag and drop and a native file picker.
 - Accept folders through drag and drop or a native directory picker, recursively
-  discovering JPEG, PNG, WebP, and BMP candidates before content inspection.
+  discovering JPEG, PNG, WebP, BMP, and HEIC/HEIF candidates before content inspection.
 - Recognize supported inputs and report unsupported or unreadable files clearly.
 - Show thumbnail, filename, pixel dimensions, format, and file size.
 - Allow files to be removed before processing.
@@ -61,9 +61,17 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-The development build accepts JPEG/JPG, PNG, WebP, and BMP input. PixChisel
+The development build accepts JPEG/JPG, PNG, WebP, BMP, and HEIC/HEIF input. PixChisel
 checks file content before accepting an image, including files with a different
 extension.
+
+HEIC/HEIF support covers individual HEVC still photos, including tiled iPhone
+photos. Collections and sequences are unsupported. HEIC input is limited to
+128 MiB. HEIC input and output are limited to 64 million pixels and 32,768
+pixels per side. Processing exports the main image at 8 bits per channel.
+HDR, extra images such as depth maps, and wide-gamut profiles are not preserved.
+When PixChisel detects high bit depth, HDR, or auxiliary data beyond alpha,
+the batch requires Create Copies to protect the originals.
 
 Folder discovery is deterministic, does not follow directory symlinks, and
 ignores dot-hidden entries. Unsupported files found inside folders are silently
@@ -72,13 +80,14 @@ Overlapping folders and direct-file duplicates resolve to one path-based item.
 
 ### Convert
 
-Convert offers JPEG, PNG, WebP, and BMP targets. It applies no resize. JPEG
+Convert offers JPEG, PNG, WebP, BMP, and HEIC targets. It applies no resize. JPEG
 uses internal quality 92, PNG is lossless, and WebP uses the benchmarked internal
 quality 75. The WebP value reduced a representative seventeen-image batch from
 29.35 MB at quality 92 to 11.13 MB while remaining visually comparable to the
 10.03 MB reference output. Numeric quality remains an internal implementation
 detail. Transparent pixels converted to JPEG use a white background.
 BMP exports use 24-bit RGB for opaque images and 32-bit BMP V4 for transparency.
+HEIC uses lossy encoding at internal quality 75 and saves copies with the `.heic` extension.
 
 Transformation settings are batch-level and session-only. The Phase 1.4 defaults
 are keep original format, quality 82, no resize, no upscaling, and metadata
@@ -103,7 +112,9 @@ For opaque BMP images, Standard uses an exact palette of up to 256 colors
 when indexing saves space. Maximum can reduce the color count to 256.
 Both presets keep transparent bitmaps in 32-bit BMP V4.
 
-Compress has a native never-grow guarantee for JPEG, PNG, WebP, and BMP. PixChisel
+HEIC uses internal quality 60 for Standard and 45 for Maximum.
+
+Compress has a native never-grow guarantee for all supported formats. PixChisel
 encodes and optimizes in memory first. If the candidate is not strictly smaller
 than the source, it does not create or replace a file and reports Already
 Optimized. Convert and Resize may legitimately produce larger output and are not
@@ -119,8 +130,8 @@ subject to this rule.
 - Width, height, and percentage modes honor the requested dimensions even when
   that enlarges the source. Fit within behaves as a maximum boundary and never
   enlarges an image that already fits.
-- Preserve input format and use internal quality 92 for JPEG and WebP. PNG
-  remains lossless.
+- Preserve input format and use internal quality 92 for JPEG and WebP and 75
+  for HEIC. PNG remains lossless.
 - Dimension values accept whole numbers from 1 through 32,768 pixels. Percentage
   accepts whole numbers from 1 through 1,000. These conservative UI limits keep
   future native requests bounded; Rust must validate them again before processing.
@@ -196,7 +207,7 @@ started after cancellation becomes Cancelled.
 - Offer an Open Output Folder action after the resolved destination exists.
 
 Copy filenames retain the source stem. JPEG normalizes to `.jpg`, PNG to `.png`,
-WebP to `.webp`, and BMP to `.bmp`. Keep-original uses the detected source format. Create Copies
+WebP to `.webp`, BMP to `.bmp`, and HEIC/HEIF to `.heic`. Keep-original uses the detected source format. Create Copies
 selects the first available numbered sibling such as `photo (1).webp`. Recursive
 folder discovery skips PixChisel's generated `PixChisel Copies` directories so
 later imports do not pull generated outputs back into the source queue.
@@ -264,7 +275,7 @@ modified product.
 
 ## Deferred features
 
-HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and SVG import are planned for 0.6.0.
+AVIF, TIFF, static GIF, ICO, and SVG import are planned for 0.6.0.
 JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.

@@ -11,6 +11,7 @@ pub enum OutputFormat {
     Png,
     Webp,
     Bmp,
+    Heic,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -62,7 +63,10 @@ impl BatchSettings {
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
         let mut errors = Vec::new();
 
-        if matches!(self.output_format, OutputFormat::Jpeg | OutputFormat::Webp) {
+        if matches!(
+            self.output_format,
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Heic
+        ) {
             validate_range(&mut errors, "quality", self.quality, 1, 100);
         }
 
@@ -162,6 +166,10 @@ mod tests {
 
     #[test]
     fn every_enum_value_uses_the_typescript_spelling() {
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Heic).unwrap(),
+            json!("heic")
+        );
         assert_eq!(
             serde_json::to_value(OutputFormat::Webp).unwrap(),
             json!("webp")

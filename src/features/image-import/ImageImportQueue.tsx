@@ -170,6 +170,7 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
         <WorkflowSelector activeMode={workflow} disabled={isBatchRunning} onSelect={changeWorkflow} />
         <TransformationOptions
           workflow={workflow}
+          requiresCopy={queue.some((item) => item.status === "ready" && item.requiresCopy)}
           readyPaths={queue.filter((item) => item.status === "ready").map((item) => item.path)}
           queuePaths={queue.map((item) => item.id)}
           processingStates={processingStates}

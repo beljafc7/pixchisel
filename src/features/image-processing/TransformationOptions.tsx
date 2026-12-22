@@ -54,6 +54,7 @@ import privacyShieldIcon from "../../assets/privacy-shield.svg";
 interface TransformationOptionsProps {
   workflow: WorkflowMode;
   readyPaths: string[];
+  requiresCopy?: boolean;
   queuePaths: string[];
   processingStates: Record<string, FileProcessingState>;
   onBatchStart: (paths: string[], resetAll: boolean) => void;
@@ -73,6 +74,7 @@ const resizeModes: Array<{ value: Exclude<ResizeMode, "none">; label: string }> 
 export function TransformationOptions({
   workflow,
   readyPaths,
+  requiresCopy = false,
   queuePaths,
   processingStates,
   onBatchStart,
@@ -111,7 +113,8 @@ export function TransformationOptions({
     () => resolveCopyDestination(readyPaths, output.outputDirectory),
     [output.outputDirectory, readyPaths],
   );
-  const futureProcessingReady = isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
+  const unsafeReplacement = requiresCopy && output.saveMode === "replaceOriginals";
+  const futureProcessingReady = !unsafeReplacement && isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
   const completedCount = lastBatchPaths.filter((path) => isTerminalState(processingStates[path])).length;
   const progressPercentage = lastBatchPaths.length === 0
     ? 0
@@ -156,6 +159,7 @@ export function TransformationOptions({
   async function startBatch(paths: string[], resetAll: boolean) {
     if (
       isRunning ||
+      unsafeReplacement ||
       paths.length === 0 ||
       !settingsAreValid ||
       !isFutureProcessingReady(paths.length, settings, output, copyDestination)
@@ -293,6 +297,7 @@ export function TransformationOptions({
               <span>{format.label}</span>
             </label>)}
           </div>
+          {conversionFormat === "heic" && <p className="field-note">Saves an 8-bit HEIC photo (.heic).</p>}
           {conversionFormat === "jpeg" && <p className="field-note">Transparent areas will use a white background.</p>}
         </fieldset>}
 
@@ -338,6 +343,11 @@ export function TransformationOptions({
               setFolderError(null);
             }}
           />
+          {requiresCopy && (
+            <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
+              Use Create Copies for HEIC photos with HDR, depth, or other extra data. Only the main 8-bit image is exported.
+            </p>
+          )}
           {folderError && <p className="field-error" role="alert">{folderError}</p>}
         </fieldset>
       </div>
@@ -364,6 +374,8 @@ export function TransformationOptions({
         <span className="action-hint">
           {isRunning
             ? isCancelling ? "Cancellation confirmed — finishing safe cleanup" : "Active files will finish safely"
+            : unsafeReplacement
+            ? "Choose Create Copies to protect HEIC originals"
             : !settingsAreValid
             ? "Check the highlighted settings"
             : output.saveMode === "createCopies" && !copyDestination
@@ -380,7 +392,7 @@ export function TransformationOptions({
             <button
               className="secondary-button"
               type="button"
-              disabled={!isFutureProcessingReady(retryPaths.length, settings, output, copyDestination)}
+              disabled={unsafeReplacement || !isFutureProcessingReady(retryPaths.length, settings, output, copyDestination)}
               onClick={() => void startBatch(retryPaths, false)}
             >
               Retry Failed &amp; Cancelled

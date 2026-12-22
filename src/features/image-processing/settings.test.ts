@@ -28,9 +28,10 @@ describe("batch settings", () => {
     expect(original.outputFormat).toBe("original");
   });
 
-  it("applies quality only to JPEG and WebP", () => {
+  it("applies quality to JPEG, WebP, and HEIC", () => {
     expect(isQualityApplicable("jpeg")).toBe(true);
     expect(isQualityApplicable("webp")).toBe(true);
+    expect(isQualityApplicable("heic")).toBe(true);
     expect(isQualityApplicable("png")).toBe(false);
     expect(isQualityApplicable("bmp")).toBe(false);
     expect(isQualityApplicable("original")).toBe(false);

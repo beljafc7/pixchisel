@@ -4,9 +4,10 @@ mod resize;
 mod resolution;
 pub mod settings;
 
-use std::{fs::File, io::BufReader, path::Path};
+use std::{fs::File, path::Path};
 
-use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use super::inspect::{ImageSource, InspectImageErrorCode, SupportedImageFormat};
+use image::imageops::FilterType;
 use serde::Serialize;
 
 #[cfg(test)]
@@ -81,6 +82,9 @@ pub enum TransformError {
     DimensionLimitExceeded,
     ArithmeticOverflow,
     WebpDimensionLimitExceeded,
+    HeicSizeLimit,
+    HeicDecodeFailed,
+    HeicRequiresCopy,
     EncodeFailed,
 }
 
@@ -96,12 +100,13 @@ pub fn transform_image_with_progress(
     settings: &BatchSettings,
     on_stage: impl FnMut(ProcessingStage),
 ) -> Result<EncodedTransformation, TransformError> {
-    transform_image_with_progress_and_cancellation(path, settings, on_stage, || false)
+    transform_image_with_progress_and_cancellation(path, settings, false, on_stage, || false)
 }
 
 pub fn transform_image_with_progress_and_cancellation(
     path: &Path,
     settings: &BatchSettings,
+    replace_original: bool,
     mut on_stage: impl FnMut(ProcessingStage),
     should_cancel: impl Fn() -> bool,
 ) -> Result<EncodedTransformation, TransformError> {
@@ -114,29 +119,17 @@ pub fn transform_image_with_progress_and_cancellation(
     }
 
     on_stage(ProcessingStage::Decoding);
-    let file = File::open(path).map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound => TransformError::FileNotFound,
-        std::io::ErrorKind::PermissionDenied => TransformError::PermissionDenied,
-        _ => TransformError::DecodeFailed,
-    })?;
-    let reader = ImageReader::new(BufReader::new(file))
-        .with_guessed_format()
-        .map_err(|_| TransformError::DecodeFailed)?;
-    let input_format = supported_format(reader.format())?;
+    let source = read_source(path)?;
+    if replace_original && source.requires_copy() {
+        return Err(TransformError::HeicRequiresCopy);
+    }
+    let input_format = output_for_source(source.format());
     let physical_resolution = if settings.resize.mode == ResizeMode::None {
         None
     } else {
         read_physical_resolution(path, input_format)
     };
-    let mut decoder = reader
-        .into_decoder()
-        .map_err(|_| TransformError::DecodeFailed)?;
-    let orientation = decoder
-        .orientation()
-        .map_err(|_| TransformError::DecodeFailed)?;
-    let mut image =
-        DynamicImage::from_decoder(decoder).map_err(|_| TransformError::DecodeFailed)?;
-    image.apply_orientation(orientation);
+    let mut image = source.decode()?;
 
     if should_cancel() {
         return Err(TransformError::Cancelled);
@@ -149,6 +142,15 @@ pub fn transform_image_with_progress_and_cancellation(
         height: image.height(),
     };
     let target = calculate_target(original, settings).map_err(map_resize_error)?;
+    let output_format = match settings.output_format {
+        OutputFormat::Original => input_format,
+        selected => selected,
+    };
+    if output_format == OutputFormat::Heic
+        && !super::heic::within_limits(target.width, target.height)
+    {
+        return Err(TransformError::HeicSizeLimit);
+    }
     if target != original {
         image = image.resize_exact(target.width, target.height, FilterType::Lanczos3);
     }
@@ -157,11 +159,17 @@ pub fn transform_image_with_progress_and_cancellation(
         return Err(TransformError::Cancelled);
     }
 
-    let output_format = match settings.output_format {
-        OutputFormat::Original => input_format,
-        selected => selected,
-    };
-    let quality = if output_format == OutputFormat::Bmp
+    let quality = if output_format == OutputFormat::Heic
+        && settings.output_format == OutputFormat::Original
+    {
+        // HEVC uses a different quality scale than JPEG and WebP.
+        match (settings.resize.mode, settings.quality) {
+            (ResizeMode::None, 82) => 60,
+            (ResizeMode::None, value @ 1..=100) => value as u8,
+            (ResizeMode::None, _) => return Err(TransformError::EncodeFailed),
+            _ => 75,
+        }
+    } else if output_format == OutputFormat::Bmp
         && (settings.output_format != OutputFormat::Original
             || settings.resize.mode != ResizeMode::None)
     {
@@ -199,29 +207,31 @@ pub fn transform_image_with_progress_and_cancellation(
     Ok(EncodedTransformation { bytes, metadata })
 }
 
+#[cfg(test)]
 pub fn detect_input_format(path: &Path) -> Result<OutputFormat, TransformError> {
+    Ok(output_for_source(read_source(path)?.format()))
+}
+
+fn read_source(path: &Path) -> Result<ImageSource, TransformError> {
     let file = File::open(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => TransformError::FileNotFound,
         std::io::ErrorKind::PermissionDenied => TransformError::PermissionDenied,
         _ => TransformError::DecodeFailed,
     })?;
-    let reader = ImageReader::new(BufReader::new(file))
-        .with_guessed_format()
-        .map_err(|_| TransformError::DecodeFailed)?;
-    supported_format(reader.format())
+    ImageSource::read(file).map_err(|error| match error.code {
+        InspectImageErrorCode::UnsupportedFormat => TransformError::UnsupportedInputFormat,
+        _ => TransformError::DecodeFailed,
+    })
 }
 
-fn supported_format(format: Option<ImageFormat>) -> Result<OutputFormat, TransformError> {
-    use super::inspect::SupportedImageFormat;
-    let detected = format
-        .and_then(|format| SupportedImageFormat::try_from(format).ok())
-        .ok_or(TransformError::UnsupportedInputFormat)?;
-    Ok(match detected {
+fn output_for_source(format: SupportedImageFormat) -> OutputFormat {
+    match format {
         SupportedImageFormat::Jpeg => OutputFormat::Jpeg,
         SupportedImageFormat::Png => OutputFormat::Png,
         SupportedImageFormat::Webp => OutputFormat::Webp,
         SupportedImageFormat::Bmp => OutputFormat::Bmp,
-    })
+        SupportedImageFormat::Heic => OutputFormat::Heic,
+    }
 }
 
 fn map_resize_error(error: ResizeError) -> TransformError {
@@ -235,7 +245,10 @@ fn map_resize_error(error: ResizeError) -> TransformError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{codecs::jpeg::JpegEncoder, ImageDecoder, ImageEncoder, Rgba, RgbaImage};
+    use image::{
+        codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Rgba,
+        RgbaImage,
+    };
     use settings::{ResizeMode, ResizeSettings};
     use std::{
         fs,
@@ -284,6 +297,7 @@ mod tests {
             OutputFormat::Png => "png",
             OutputFormat::Webp => "webp",
             OutputFormat::Bmp => "bmp",
+            OutputFormat::Heic => "heic",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -300,13 +314,15 @@ mod tests {
                     .unwrap();
                 bytes.into_inner()
             }
-            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Bmp => encode_image(
-                &DynamicImage::ImageRgba8(image.clone()),
-                format,
-                90,
-                &|| false,
-            )
-            .unwrap(),
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Bmp | OutputFormat::Heic => {
+                encode_image(
+                    &DynamicImage::ImageRgba8(image.clone()),
+                    format,
+                    90,
+                    &|| false,
+                )
+                .unwrap()
+            }
             OutputFormat::Original => unreachable!(),
         };
         fs::write(&path.0, bytes).unwrap();
@@ -438,6 +454,65 @@ mod tests {
                 vertical: 11_811,
                 unit: resolution::ResolutionUnit::Meters,
             })
+        );
+    }
+
+    #[test]
+    fn heic_converts_both_ways_and_resizes_tiled_images() {
+        let pixels = RgbaImage::from_fn(521, 99, |x, y| Rgba([x as u8, y as u8, 90, 255]));
+        let source = write_source(OutputFormat::Heic, &pixels);
+        assert!(
+            heic_rs::probe(&fs::read(&source.0).unwrap())
+                .unwrap()
+                .is_grid
+        );
+        for (format, expected) in [
+            (OutputFormat::Jpeg, ImageFormat::Jpeg),
+            (OutputFormat::Png, ImageFormat::Png),
+            (OutputFormat::Webp, ImageFormat::WebP),
+            (OutputFormat::Bmp, ImageFormat::Bmp),
+        ] {
+            let converted = transform_image(&source.0, &settings(format)).unwrap();
+            assert_eq!(converted.metadata.input_format, OutputFormat::Heic);
+            assert_eq!(image::guess_format(&converted.bytes).unwrap(), expected);
+            let file = test_path("dat");
+            fs::write(&file.0, converted.bytes).unwrap();
+            let back = transform_image(&file.0, &settings(OutputFormat::Heic)).unwrap();
+            let decoded = heic_rs::decode(&back.bytes, &Default::default()).unwrap();
+            assert_eq!((decoded.width, decoded.height), pixels.dimensions());
+        }
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 260;
+        let resized = transform_image(&source.0, &options).unwrap();
+        let info = heic_rs::probe(&resized.bytes).unwrap();
+        assert_eq!((info.width, info.height), (260, 49));
+        assert!(!info.has_exif && !info.has_xmp);
+    }
+
+    #[test]
+    fn heic_keeps_alpha_and_odd_dimensions_when_converted_to_png() {
+        let pixels = RgbaImage::from_fn(65, 41, |x, _| {
+            Rgba([50, 150, 30, if x < 32 { 0 } else { 255 }])
+        });
+        let source = write_source(OutputFormat::Heic, &pixels);
+        let result = transform_image(&source.0, &settings(OutputFormat::Png)).unwrap();
+        let decoded = image::load_from_memory(&result.bytes).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), pixels.dimensions());
+        assert!(decoded.get_pixel(4, 12)[3] < 5);
+        assert!(decoded.get_pixel(60, 12)[3] > 250);
+    }
+
+    #[test]
+    fn heic_rejects_excessive_resize_before_allocating_the_target() {
+        let source = write_source(OutputFormat::Heic, &RgbaImage::new(64, 64));
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.allow_upscaling = true;
+        options.resize.width = 8001;
+        assert_eq!(
+            transform_image(&source.0, &options).unwrap_err(),
+            TransformError::HeicSizeLimit
         );
     }
 

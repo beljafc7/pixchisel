@@ -243,7 +243,7 @@ Windows alpha support, verify on a supported Windows installation:
 ## 0.6.0 format expansion
 
 - [x] BMP import, thumbnail generation, conversion, compression, and resize in the development build.
-- [ ] HEIC/HEIF support for iPhone photos.
+- [x] HEIC/HEIF still photo import, thumbnails, conversion, compression, and resize in the development build.
 - [ ] AVIF support.
 - [ ] Single-page TIFF support.
 - [ ] Static GIF support.

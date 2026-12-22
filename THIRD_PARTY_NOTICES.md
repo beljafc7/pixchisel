@@ -24,6 +24,7 @@ Key shipped components include:
 | Tauri dialog plugin / `@tauri-apps/plugin-dialog` | 2.7.2 | Native file and folder dialogs | MIT or Apache-2.0 |
 | React / React DOM / Scheduler | 19.2.8 / 19.2.8 / 0.27.0 | User interface runtime | MIT |
 | `image` / image-rs | 0.25.10 | Image decoding plus PNG and lossless WebP encoding | MIT or Apache-2.0 |
+| `heic-rs` | 0.2.0 | HEIC/HEIF still image decoding and HEIC encoding | MIT or Apache-2.0 |
 | `color_quant` | 2.0.0 | RGBA palette quantization for Maximum PNG compression | MIT |
 | `jpeg-encoder` | 0.7.1 | Progressive JPEG encoding with optimized Huffman tables | (MIT or Apache-2.0) and IJG |
 | Oxipng | 10.2.0 | Lossless in-memory PNG optimization | MIT |
