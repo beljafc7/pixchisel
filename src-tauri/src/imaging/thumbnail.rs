@@ -498,6 +498,32 @@ mod tests {
     }
 
     #[test]
+    fn tif_thumbnail_uses_display_dimensions_after_rotation() {
+        use ::tiff::{
+            encoder::{colortype, TiffEncoder},
+            tags::Tag,
+        };
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("scan.TIF");
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut encoder = TiffEncoder::new(&mut bytes).unwrap();
+        let mut page = encoder.new_image::<colortype::RGB8>(160, 80).unwrap();
+        page.encoder().write_tag(Tag::Orientation, 6u16).unwrap();
+        page.write_data(&[110; 160 * 80 * 3]).unwrap();
+        fs::write(&source, bytes.into_inner()).unwrap();
+        let image = crate::imaging::inspect::inspect_image_file(&source).unwrap();
+        assert_eq!((image.width, image.height), (80, 160));
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a rotated TIFF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (64, 128));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn avif_thumbnail_and_inspection_apply_rotation_once() {
         let (root, cache) = test_cache();
         fs::create_dir_all(&root).unwrap();

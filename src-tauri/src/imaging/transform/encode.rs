@@ -26,17 +26,21 @@ pub fn encode_image(
     quality: u8,
     should_cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, TransformError> {
-    encode_image_with_resolution(image, format, quality, None, should_cancel)
+    encode_image_with_resolution(image, format, quality, None, None, should_cancel)
 }
 
-pub fn encode_image_with_resolution(
+pub(super) fn encode_image_with_resolution(
     image: &DynamicImage,
     format: OutputFormat,
     quality: u8,
     physical_resolution: Option<PhysicalResolution>,
+    tiff_density: Option<&crate::imaging::tiff::Density>,
     should_cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, TransformError> {
     match format {
+        OutputFormat::Tiff => {
+            crate::imaging::tiff::encode(image, quality == 45, tiff_density, should_cancel)
+        }
         OutputFormat::Jpeg => encode_jpeg_with_resolution(image, quality, physical_resolution),
         OutputFormat::Png => {
             encode_png_with_resolution(image, quality, physical_resolution, should_cancel)

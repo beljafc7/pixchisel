@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::{heif, transform::TransformError};
+use super::{heif, tiff, transform::TransformError};
 use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
@@ -19,6 +19,7 @@ pub enum SupportedImageFormat {
     Bmp,
     Heic,
     Avif,
+    Tiff,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -100,6 +101,7 @@ impl InspectImageError {
 pub(super) enum ImageSource {
     Standard(SupportedImageFormat, ImageReader<BufReader<fs::File>>),
     Heif(heif::Photo),
+    Tiff(Box<tiff::Page>),
 }
 
 impl ImageSource {
@@ -113,6 +115,11 @@ impl ImageSource {
         let reader = ImageReader::new(input)
             .with_guessed_format()
             .map_err(map_io_error)?;
+        if reader.format() == Some(ImageFormat::Tiff) {
+            return tiff::Page::read(reader.into_inner())
+                .map(|page| Self::Tiff(Box::new(page)))
+                .map_err(map_tiff_error);
+        }
         let format = reader
             .format()
             .and_then(|f| SupportedImageFormat::try_from(f).ok())
@@ -124,23 +131,30 @@ impl ImageSource {
         match self {
             Self::Standard(format, _) => *format,
             Self::Heif(photo) => photo.format,
+            Self::Tiff(_) => SupportedImageFormat::Tiff,
         }
     }
 
     pub fn requires_copy(&self) -> bool {
-        matches!(self, Self::Heif(photo) if photo.requires_copy)
+        match self {
+            Self::Heif(photo) => photo.requires_copy,
+            Self::Tiff(page) => page.requires_copy,
+            Self::Standard(..) => false,
+        }
     }
 
     fn dimensions(self) -> Result<(u32, u32), InspectImageError> {
         match self {
             Self::Standard(_, reader) => reader.into_dimensions().map_err(map_image_error),
             Self::Heif(photo) => Ok(photo.dimensions),
+            Self::Tiff(page) => Ok(page.dimensions),
         }
     }
 
     pub fn decode(self) -> Result<DynamicImage, TransformError> {
         match self {
             Self::Heif(photo) => photo.decode(),
+            Self::Tiff(page) => page.decode(),
             Self::Standard(_, reader) => {
                 let mut decoder = reader
                     .into_decoder()
@@ -264,7 +278,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, or AVIF image.",
+        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, or TIFF image.",
     )
 }
 
@@ -283,6 +297,17 @@ fn map_io_error(error: io::Error) -> InspectImageError {
             "The selected file could not be read.",
         ),
     }
+}
+
+fn map_tiff_error(error: tiff::Error) -> InspectImageError {
+    use InspectImageErrorCode::{InvalidImage, UnsupportedFormat};
+    let (code, message) = match error {
+        tiff::Error::MultipleImages => (UnsupportedFormat, "Choose a single-page TIFF. Multi-page TIFFs and images with subdirectories are not supported."),
+        tiff::Error::Unsupported => (UnsupportedFormat, "Choose a TIFF with supported grayscale, RGB, RGBA, or CMYK samples."),
+        tiff::Error::TooLarge => (InvalidImage, "TIFF images must be at most 64 megapixels and 32,768 pixels per side."),
+        tiff::Error::Invalid => (InvalidImage, "The TIFF file is damaged or incomplete."),
+    };
+    InspectImageError::new(code, message)
 }
 
 fn map_heif_error(error: heif::Error) -> InspectImageError {
@@ -474,6 +499,78 @@ mod tests {
             let result = inspect_image_file(&path).unwrap();
             assert_eq!(result.format, SupportedImageFormat::Avif);
             assert_eq!(result.requires_copy, protected);
+        }
+    }
+
+    #[test]
+    fn tiff_inspection_detects_content_and_rejects_multiple_pages_and_damaged_headers() {
+        use ::tiff::encoder::{colortype, TiffEncoder};
+        let directory = TestDirectory::new();
+        let path = directory.path().join("scan.jpg");
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut writer = TiffEncoder::new(&mut bytes).unwrap();
+        writer
+            .write_image::<colortype::Gray8>(4, 3, &[40; 12])
+            .unwrap();
+        writer
+            .write_image::<colortype::Gray8>(4, 3, &[90; 12])
+            .unwrap();
+        fs::write(&path, bytes.into_inner()).unwrap();
+        let error = inspect_image_file(&path).unwrap_err();
+        assert_eq!(error.code, InspectImageErrorCode::UnsupportedFormat);
+        assert!(error.message.contains("single-page"));
+        DynamicImage::new_rgb16(4, 3)
+            .save_with_format(&path, ImageFormat::Tiff)
+            .unwrap();
+        let image = inspect_image_file(&path).unwrap();
+        assert_eq!(image.format, SupportedImageFormat::Tiff);
+        assert_eq!(image.extension, "jpg");
+        assert!(image.requires_copy);
+        fs::write(&path, b"II*\x00\x08\x00\x00\x00").unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
+    }
+
+    #[test]
+    fn tiff_protects_profiles_and_associated_alpha_and_rejects_sub_images() {
+        use ::tiff::{
+            encoder::{colortype, TiffEncoder},
+            tags::Tag,
+        };
+        let directory = TestDirectory::new();
+        let path = directory.path().join("scan.tiff");
+        for tag in [Tag::IccProfile, Tag::ExtraSamples, Tag::SubIfd] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            let mut writer = TiffEncoder::new(&mut bytes).unwrap();
+            let mut page = writer.new_image::<colortype::RGBA8>(1, 1).unwrap();
+            match tag {
+                Tag::IccProfile => page.encoder().write_tag(tag, &[1u8, 2, 3][..]),
+                Tag::ExtraSamples => page.encoder().write_tag(tag, 1u16),
+                _ => page.encoder().write_tag(tag, 8u32),
+            }
+            .unwrap();
+            page.write_data(&[50, 25, 0, 128]).unwrap();
+            fs::write(&path, bytes.into_inner()).unwrap();
+            if tag == Tag::SubIfd {
+                assert_eq!(
+                    inspect_image_file(&path).unwrap_err().code,
+                    InspectImageErrorCode::UnsupportedFormat
+                );
+            } else {
+                assert!(inspect_image_file(&path).unwrap().requires_copy);
+                let decoded = super::ImageSource::read(fs::File::open(&path).unwrap())
+                    .unwrap()
+                    .decode()
+                    .unwrap();
+                let expected = if tag == Tag::ExtraSamples {
+                    [100, 50, 0, 128]
+                } else {
+                    [50, 25, 0, 128]
+                };
+                assert_eq!(decoded.to_rgba8().get_pixel(0, 0).0, expected);
+            }
         }
     }
 

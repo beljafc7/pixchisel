@@ -43,7 +43,7 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82, HEIC/AVIF quality 60, and lossless PNG and BMP optimization.
+JPEG/WebP quality 82, HEIC/AVIF quality 60, and lossless PNG, BMP, and TIFF optimization.
 Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
 for PNG, and optional color reduction for opaque BMP. Convert disables resize
 and uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
@@ -92,7 +92,7 @@ remain colocated rather than being split into global folders by file type.
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
 the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
-WebP, BMP, HEIC, HEIF, and AVIF extensions as an initial filter, are sorted by full path, and then enter the
+WebP, BMP, HEIC, HEIF, AVIF, TIF, and TIFF extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -183,7 +183,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, or AVIF from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, or TIFF from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -224,6 +224,19 @@ transfer characteristics, tone maps, and auxiliary images other than alpha.
 The UI requires Create Copies for flagged batches. Before replacing any original,
 Rust independently checks the source it will decode. The writer uses the
 transformation result to resolve copy extensions without rereading the container.
+
+TIFF uses the `tiff` crate to check image directories before the `image`
+decoder reads pixels from the same file handle. Additional pages and SubIFDs
+are rejected during inspection and before writing. Orientation is applied once
+and quarter-turns swap the axes of the exact rational print densities. The
+TIFF encoder retains these densities during TIFF-to-TIFF processing.
+16-bit images, CMYK, associated or unspecified extra samples, embedded
+profiles, and Photoshop layer data trigger copy protection.
+
+TIFF exports use Deflate with horizontal prediction at the Balanced level.
+Maximum also tries Best with and without horizontal prediction, checks
+cancellation between candidates, and selects the shortest encoding.
+The writer retains its final size check. RGBA output declares straight alpha.
 
 BMP output uses the image crate's RGB24 and RGBA32 encoders. For opaque
 Compress inputs, the encoder compares the cost of the palette against row
@@ -289,7 +302,7 @@ orientation changes and format conversion is not uniform. PNG textual chunks
 are also not retained by the current decode-to-pixels path. Phase 2.1 therefore
 copies no source EXIF, ICC, XMP, or PNG textual metadata.
 
-Resize is the narrow exception for physical resolution. Before pixel decoding,
+TIFF retains print density as described above. For Resize, before pixel decoding,
 the native pipeline reads JPEG density, PNG `pHYs`, or BMP pixels per meter and passes
 only that value to the matching encoder. This keeps a 300 DPI source at 300 DPI
 after resizing without retaining descriptive, location, camera, or timestamp
@@ -320,7 +333,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, WebP, BMP, HEIC, and AVIF. Convert and Resize may
+applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, and TIFF. Convert and Resize may
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -342,8 +355,8 @@ directory and invokes Finder on macOS or Explorer on Windows; React cannot pass
 an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
-JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF, and
-`.avif` for AVIF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
+JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF,
+`.avif` for AVIF, and `.tiff` for TIFF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
 a race from overwriting a newly appeared destination. If the destination
@@ -488,7 +501,7 @@ pool. This feature also pulls in Heifer's HEVC dependencies. HEIC processing
 continues to use `heic-rs`.
 
 PixChisel uses the pure-Rust `image` crate with default features disabled and only
-the `jpeg`, `png`, `webp`, and `bmp` features enabled. It provides content-based format
+the `jpeg`, `png`, `webp`, `bmp`, and `tiff` features enabled. It provides content-based format
 detection and header-level dimension inspection without decoding the full pixel
 buffer. It is mature, actively maintained, dual-licensed under MIT or Apache-2.0,
 and introduces no native system library requirement on macOS or Windows.

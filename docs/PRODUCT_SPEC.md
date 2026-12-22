@@ -48,7 +48,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 
 - Accept multiple image files through drag and drop and a native file picker.
 - Accept folders through drag and drop or a native directory picker, recursively
-  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, and AVIF candidates before content inspection.
+  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, and TIFF candidates before content inspection.
 - Recognize supported inputs and report unsupported or unreadable files clearly.
 - Show thumbnail, filename, pixel dimensions, format, and file size.
 - Allow files to be removed before processing.
@@ -61,7 +61,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, and AVIF input. PixChisel
+The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, and TIFF input. PixChisel
 checks file content before accepting an image, including files with a different
 extension.
 
@@ -74,6 +74,13 @@ HDR, extra images such as depth maps, and wide-gamut profiles are not preserved.
 When PixChisel detects high bit depth, HDR, or auxiliary data beyond alpha,
 the batch requires Create Copies to protect the originals.
 
+Single-page TIFF accepts `.tif` and `.tiff`. It supports 8-bit and 16-bit
+grayscale, RGB, RGBA, and supported CMYK images, plus bilevel scans. The reader
+rejects multiple pages and subimages. TIFF input and output are limited to
+64 million pixels and 32,768 pixels per side. Create Copies is required for
+16-bit or CMYK originals, associated alpha, embedded ICC profiles, and detected
+Photoshop layer data. Output does not retain layers or color profiles.
+
 Folder discovery is deterministic, does not follow directory symlinks, and
 ignores dot-hidden entries. Unsupported files found inside folders are silently
 omitted; explicitly supplied unsupported files retain actionable errors.
@@ -81,7 +88,7 @@ Overlapping folders and direct-file duplicates resolve to one path-based item.
 
 ### Convert
 
-Convert offers JPEG, PNG, WebP, BMP, HEIC, and AVIF targets. It applies no resize. JPEG
+Convert offers JPEG, PNG, WebP, BMP, HEIC, AVIF, and TIFF targets. It applies no resize. JPEG
 uses internal quality 92, PNG is lossless, and WebP uses the benchmarked internal
 quality 75. The WebP value reduced a representative seventeen-image batch from
 29.35 MB at quality 92 to 11.13 MB while remaining visually comparable to the
@@ -89,6 +96,10 @@ quality 75. The WebP value reduced a representative seventeen-image batch from
 detail. Transparent pixels converted to JPEG use a white background.
 BMP exports use 24-bit RGB for opaque images and 32-bit BMP V4 for transparency.
 HEIC and AVIF use lossy 8-bit encoding at internal quality 75.
+TIFF writes a single page with lossless Deflate compression. It retains
+supported 8-bit and 16-bit sample depths. CMYK converts to RGB, bilevel scans
+expand to 8-bit grayscale, and associated alpha converts to straight alpha.
+Conversion from 16-bit TIFF to other formats uses the existing 8-bit encoders.
 
 Transformation settings are batch-level and session-only. The Phase 1.4 defaults
 are keep original format, quality 82, no resize, no upscaling, and metadata
@@ -114,6 +125,10 @@ when indexing saves space. Maximum can reduce the color count to 256.
 Both presets keep transparent bitmaps in 32-bit BMP V4.
 
 HEIC and AVIF use internal quality 60 for Standard and 45 for Maximum.
+
+Both TIFF presets use lossless compression. Maximum tries two additional
+Deflate settings and keeps the smallest result, including the Standard candidate.
+TIFF-to-TIFF processing preserves supported horizontal and vertical print density.
 
 Compress has a native never-grow guarantee for all supported formats. PixChisel
 encodes and optimizes in memory first. If the candidate is not strictly smaller
@@ -149,7 +164,7 @@ subject to this rule.
 - Source files remain untouched during transformation.
 
 The current re-encode pipeline does not preserve source EXIF, ICC, XMP, or PNG
-textual metadata. Resize preserves JPEG, PNG, and BMP physical-resolution metadata so
+textual metadata. Resize preserves JPEG, PNG, BMP, and TIFF physical-resolution metadata so
 changing pixel dimensions does not silently change the source DPI. Other
 transferable metadata remains removed rather than being exposed as a preservation
 control the encoder pipeline cannot honor.
@@ -197,7 +212,7 @@ started after cancellation becomes Cancelled.
 - Display a concise warning that replacing originals cannot be undone.
 - Remove transferable image metadata from transformed output in the current V1
   pipeline and communicate that behavior directly. Resize retains supported
-  JPEG, PNG, and BMP physical-resolution values.
+  JPEG, PNG, BMP, and TIFF physical-resolution values.
 - Avoid partially written final files by writing safely and finalizing only after
   successful encoding.
 - Retain the selected directory and save mode only for the current session.
@@ -208,7 +223,7 @@ started after cancellation becomes Cancelled.
 - Offer an Open Output Folder action after the resolved destination exists.
 
 Copy filenames retain the source stem. JPEG normalizes to `.jpg`, PNG to `.png`,
-WebP to `.webp`, BMP to `.bmp`, HEIC/HEIF to `.heic`, and AVIF to `.avif`.
+WebP to `.webp`, BMP to `.bmp`, HEIC/HEIF to `.heic`, AVIF to `.avif`, and TIFF to `.tiff`.
 Keep-original uses the detected source format. Create Copies
 selects the first available numbered sibling such as `photo (1).webp`. Recursive
 folder discovery skips PixChisel's generated `PixChisel Copies` directories so
@@ -277,7 +292,7 @@ modified product.
 
 ## Deferred features
 
-TIFF, static GIF, ICO, and SVG import are planned for 0.6.0.
+Static GIF, ICO, and SVG import are planned for 0.6.0.
 JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.

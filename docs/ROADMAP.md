@@ -245,7 +245,7 @@ Windows alpha support, verify on a supported Windows installation:
 - [x] BMP import, thumbnail generation, conversion, compression, and resize in the development build.
 - [x] HEIC/HEIF still photo import, thumbnails, conversion, compression, and resize in the development build.
 - [x] AVIF still image import, thumbnails, conversion, compression, and resize in the development build.
-- [ ] Single-page TIFF support.
+- [x] Single-page TIFF import, thumbnails, conversion, lossless compression, and resize in the development build.
 - [ ] Static GIF support.
 - [ ] ICO support.
 - [ ] SVG import and raster export.

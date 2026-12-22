@@ -327,6 +327,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Bmp => "bmp",
         OutputFormat::Heic => "heic",
         OutputFormat::Avif => "avif",
+        OutputFormat::Tiff => "tiff",
     }
 }
 
@@ -569,6 +570,16 @@ fn map_transform_error(error: TransformError) -> WriteImageError {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
             "This AVIF image is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::TiffDecodeFailed {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "This TIFF image is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::TiffSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "TIFF output is limited to 64 megapixels. Choose smaller dimensions.",
         )
     } else if error == TransformError::HeifSizeLimit {
         WriteImageError::new(
@@ -1031,6 +1042,78 @@ mod tests {
             layout: heic_rs::PixelLayout::Rgba8,
         };
         heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn tif_compression_preserves_pixels_normalizes_copies_and_skips_larger_files() {
+        let root = TestDirectory::new();
+        let source = root.0.join("scan.TIF");
+        let pixels =
+            RgbaImage::from_fn(102, 63, |x, y| Rgba([x as u8, y as u8, 45, (x * 2) as u8]));
+        pixels
+            .save_with_format(&source, image::ImageFormat::Tiff)
+            .unwrap();
+        let original = fs::read(&source).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        job.operation = WriteOperation::Compress;
+        let standard = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(standard, root.0.join("scan.tiff"));
+        job.settings.quality = 45;
+        let maximum = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(maximum, root.0.join("scan (1).tiff"));
+        for path in [&standard, &maximum] {
+            assert_eq!(image::open(path).unwrap().to_rgba8(), pixels);
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        let optimized = fs::read(&maximum).unwrap();
+        assert!(optimized.len() <= fs::read(standard).unwrap().len());
+        job.source_path = maximum.clone();
+        job.destination = WriteDestination::ReplaceOriginal;
+        assert!(matches!(
+            write_transformed_image(job).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Tiff,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(maximum).unwrap(), optimized);
+    }
+
+    #[test]
+    fn replacing_a_tiff_rechecks_page_count_and_bit_depth_before_writing() {
+        use tiff::encoder::{colortype, TiffEncoder};
+        let root = TestDirectory::new();
+        let source = root.0.join("scan.tif");
+        let job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Jpeg,
+            ConflictPolicy::Overwrite,
+        );
+        for pages in [1, 2] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            let mut writer = TiffEncoder::new(&mut bytes).unwrap();
+            for _ in 0..pages {
+                writer
+                    .write_image::<colortype::Gray16>(4, 3, &[12345; 12])
+                    .unwrap();
+            }
+            let original = bytes.into_inner();
+            fs::write(&source, &original).unwrap();
+            let err = write_transformed_image(job.clone()).unwrap_err();
+            if pages == 1 {
+                assert_eq!(err.code, WriteImageErrorCode::UnsafeSourceDestination);
+            } else {
+                assert_eq!(err.code, WriteImageErrorCode::TransformFailed);
+            }
+            assert_eq!(fs::read(&source).unwrap(), original);
+            assert!(!root.0.join("scan.jpg").exists());
+        }
     }
 
     #[test]

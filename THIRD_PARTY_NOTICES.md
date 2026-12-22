@@ -24,6 +24,7 @@ Key shipped components include:
 | Tauri dialog plugin / `@tauri-apps/plugin-dialog` | 2.7.2 | Native file and folder dialogs | MIT or Apache-2.0 |
 | React / React DOM / Scheduler | 19.2.8 / 19.2.8 / 0.27.0 | User interface runtime | MIT |
 | `image` / image-rs | 0.25.10 | Image decoding plus PNG and lossless WebP encoding | MIT or Apache-2.0 |
+| `tiff` / image-rs | 0.11.3 | TIFF page inspection, decoding, and lossless encoding | MIT |
 | `heic-rs` | 0.2.0 | HEIC/HEIF still image decoding and HEIC encoding | MIT or Apache-2.0 |
 | `heifer` / `heifer-isobmff` | 1.9.0 | AVIF container inspection, decoding, and encoding | MIT or Apache-2.0 |
 | `heifer-av1-dec` / `heifer-av1-enc` | 1.9.0 | AV1 still image codecs | MIT or Apache-2.0 |

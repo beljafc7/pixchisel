@@ -145,7 +145,7 @@ describe("sidebar content order", () => {
     expect(markup).toContain("may reduce colors in PNG and opaque BMP images");
   });
 
-  it("offers HEIC and AVIF as conversion targets and explains copy protection", () => {
+  it("offers HEIC, AVIF, and TIFF as conversion targets and explains copy protection", () => {
     const markup = renderToStaticMarkup(<TransformationOptions
       workflow="convert"
       requiresCopy
@@ -159,7 +159,7 @@ describe("sidebar content order", () => {
       workspaceResetVersion={0}
     />);
     expect(markup).toContain("Use Create Copies");
-    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif"]) {
+    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff"]) {
       expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
     }
   });

@@ -4,6 +4,7 @@ mod heic;
 mod heif;
 mod inspect;
 mod thumbnail;
+mod tiff;
 pub mod transform;
 
 pub use discover::{discover_image_paths, DiscoverImagesError};

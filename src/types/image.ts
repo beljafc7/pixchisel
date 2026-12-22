@@ -5,6 +5,7 @@ export const imageFormats = [
   { value: "bmp", label: "BMP", extensions: ["bmp"] },
   { value: "heic", label: "HEIC", extensions: ["heic", "heif"] },
   { value: "avif", label: "AVIF", extensions: ["avif"] },
+  { value: "tiff", label: "TIFF", extensions: ["tif", "tiff"] },
 ] as const;
 
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];

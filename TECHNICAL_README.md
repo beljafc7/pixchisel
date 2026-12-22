@@ -13,8 +13,9 @@ destination preflight, and native output-folder opening.
 The macOS `x86_64` application and DMG have been validated locally. Windows and
 native Apple Silicon builds require platform-specific runtime and installer QA.
 
-The 0.6.0 development build adds BMP, HEIC/HEIF, and AVIF still images to import,
-conversion, compression, and resize. HEIC and AVIF exports are 8-bit. See the
+The 0.6.0 development build adds BMP, HEIC/HEIF, AVIF, and single-page TIFF
+to import, conversion, compression, and resize. HEIC and AVIF exports are 8-bit.
+TIFF supports 8-bit and 16-bit output with lossless Deflate compression. See the
 [format roadmap](docs/ROADMAP.md#060-format-expansion).
 
 ## Technology

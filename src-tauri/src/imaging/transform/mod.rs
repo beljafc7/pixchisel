@@ -85,6 +85,8 @@ pub enum TransformError {
     HeifSizeLimit,
     HeicDecodeFailed,
     AvifDecodeFailed,
+    TiffDecodeFailed,
+    TiffSizeLimit,
     RequiresCopy,
     EncodeFailed,
 }
@@ -125,6 +127,11 @@ pub fn transform_image_with_progress_and_cancellation(
         return Err(TransformError::RequiresCopy);
     }
     let input_format = output_for_source(source.format());
+    // TIFF stores rational densities. Keep them exact, including during compression.
+    let tiff_density = match &source {
+        ImageSource::Tiff(page) => page.density.clone(),
+        _ => None,
+    };
     let physical_resolution = if settings.resize.mode == ResizeMode::None {
         None
     } else {
@@ -152,6 +159,11 @@ pub fn transform_image_with_progress_and_cancellation(
     {
         return Err(TransformError::HeifSizeLimit);
     }
+    if output_format == OutputFormat::Tiff
+        && u64::from(target.width) * u64::from(target.height) > super::tiff::MAX_PIXELS
+    {
+        return Err(TransformError::TiffSizeLimit);
+    }
     if target != original {
         image = image.resize_exact(target.width, target.height, FilterType::Lanczos3);
     }
@@ -170,11 +182,11 @@ pub fn transform_image_with_progress_and_cancellation(
             (ResizeMode::None, _) => return Err(TransformError::EncodeFailed),
             _ => 75,
         }
-    } else if output_format == OutputFormat::Bmp
+    } else if matches!(output_format, OutputFormat::Bmp | OutputFormat::Tiff)
         && (settings.output_format != OutputFormat::Original
             || settings.resize.mode != ResizeMode::None)
     {
-        // Only Compress may reduce a bitmap's color depth.
+        // Only Compress uses the Maximum preset for these formats.
         92
     } else {
         u8::try_from(settings.quality).map_err(|_| TransformError::EncodeFailed)?
@@ -185,6 +197,7 @@ pub fn transform_image_with_progress_and_cancellation(
         output_format,
         quality,
         physical_resolution,
+        tiff_density.as_ref(),
         &should_cancel,
     )?;
     if should_cancel() {
@@ -233,6 +246,7 @@ fn output_for_source(format: SupportedImageFormat) -> OutputFormat {
         SupportedImageFormat::Bmp => OutputFormat::Bmp,
         SupportedImageFormat::Heic => OutputFormat::Heic,
         SupportedImageFormat::Avif => OutputFormat::Avif,
+        SupportedImageFormat::Tiff => OutputFormat::Tiff,
     }
 }
 
@@ -301,6 +315,7 @@ mod tests {
             OutputFormat::Bmp => "bmp",
             OutputFormat::Heic => "heic",
             OutputFormat::Avif => "avif",
+            OutputFormat::Tiff => "tiff",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -321,7 +336,8 @@ mod tests {
             | OutputFormat::Webp
             | OutputFormat::Bmp
             | OutputFormat::Heic
-            | OutputFormat::Avif => encode_image(
+            | OutputFormat::Avif
+            | OutputFormat::Tiff => encode_image(
                 &DynamicImage::ImageRgba8(image.clone()),
                 format,
                 90,
@@ -459,6 +475,74 @@ mod tests {
                 vertical: 11_811,
                 unit: resolution::ResolutionUnit::Meters,
             })
+        );
+    }
+
+    #[test]
+    fn tiff_converts_to_and_from_every_other_format() {
+        let pixels = RgbaImage::from_fn(65, 41, |x, y| {
+            Rgba([x as u8, y as u8, 55, if x < 32 { 0 } else { 255 }])
+        });
+        let source = write_source(OutputFormat::Tiff, &pixels);
+        for format in [
+            OutputFormat::Jpeg,
+            OutputFormat::Png,
+            OutputFormat::Webp,
+            OutputFormat::Bmp,
+            OutputFormat::Heic,
+            OutputFormat::Avif,
+        ] {
+            let converted = transform_image(&source.0, &settings(format)).unwrap();
+            assert_eq!(converted.metadata.input_format, OutputFormat::Tiff);
+            let file = test_path("dat");
+            fs::write(&file.0, converted.bytes).unwrap();
+            let back = transform_image(&file.0, &settings(OutputFormat::Tiff)).unwrap();
+            assert_eq!(back.metadata.input_format, format);
+            let image = image::load_from_memory(&back.bytes).unwrap().to_rgba8();
+            assert_eq!(image.dimensions(), pixels.dimensions());
+            if format == OutputFormat::Png {
+                assert_eq!(image, pixels);
+            }
+            if format != OutputFormat::Jpeg {
+                assert!(image.get_pixel(6, 6)[3] < 5);
+                assert!(image.get_pixel(60, 6)[3] > 250);
+            }
+        }
+    }
+
+    #[test]
+    fn tiff_resize_preserves_16_bit_samples_and_rotates_fractional_density() {
+        use tiff::{
+            decoder::Decoder,
+            encoder::{colortype, Rational, TiffEncoder},
+            tags::{ResolutionUnit, Tag},
+        };
+        let source = test_path("scan");
+        let mut bytes = Cursor::new(Vec::new());
+        let mut encoder = TiffEncoder::new(&mut bytes).unwrap();
+        let mut page = encoder.new_image::<colortype::Gray16>(80, 40).unwrap();
+        page.encoder().write_tag(Tag::Orientation, 6u16).unwrap();
+        page.resolution_unit(ResolutionUnit::Inch);
+        page.x_resolution(Rational { n: 601, d: 2 });
+        page.y_resolution(Rational { n: 400, d: 1 });
+        page.write_data(&[12_345; 80 * 40]).unwrap();
+        fs::write(&source.0, bytes.into_inner()).unwrap();
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 20;
+        let result = transform_image(&source.0, &options).unwrap();
+        let mut decoder = Decoder::new(Cursor::new(&result.bytes)).unwrap();
+        assert_eq!(decoder.dimensions().unwrap(), (20, 40));
+        assert_eq!(decoder.get_tag_u32_vec(Tag::XResolution).unwrap(), [400, 1]);
+        assert_eq!(decoder.get_tag_u32_vec(Tag::YResolution).unwrap(), [601, 2]);
+        assert_eq!(decoder.get_tag_u32(Tag::ResolutionUnit).unwrap(), 2);
+        let decoded = image::load_from_memory(&result.bytes).unwrap();
+        assert_eq!(decoded.as_luma16().unwrap().get_pixel(5, 5)[0], 12_345);
+        options.resize.width = 8000;
+        options.allow_upscaling = true;
+        assert_eq!(
+            transform_image(&source.0, &options).unwrap_err(),
+            TransformError::TiffSizeLimit
         );
     }
 
