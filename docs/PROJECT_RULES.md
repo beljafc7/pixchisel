@@ -94,7 +94,9 @@ Paths and user input must be validated in Rust before filesystem work begins.
 
 ## Scope control
 
-V1 includes JPEG, PNG, and WebP output. AVIF, HEIC/HEIF, TIFF, JPEG XL, crop,
+The 0.5.0 release includes JPEG, PNG, and WebP output. The 0.6.0 plan adds
+BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and SVG support one format at a
+time. Only expose implemented operations for each format. JPEG XL, crop,
 watermarks, metadata inspection, presets, recursive folders, watch folders,
 detail-enhancing upscaling, and comparison tools are deferred. Their future
 status is not a reason to build extension systems during V1.

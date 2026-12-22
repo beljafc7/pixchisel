@@ -240,9 +240,22 @@ Windows alpha support, verify on a supported Windows installation:
 - [x] Close known blocking workflow and accessibility issues.
 - [ ] Validate Windows or label the first alpha as macOS-only/not-yet-tested.
 
+## 0.6.0 format expansion
+
+- [x] BMP import, thumbnail generation, conversion, compression, and resize in the development build.
+- [ ] HEIC/HEIF support for iPhone photos.
+- [ ] AVIF support.
+- [ ] Single-page TIFF support.
+- [ ] Static GIF support.
+- [ ] ICO support.
+- [ ] SVG import and raster export.
+
+Validate each format independently, including safe handling of unsupported
+multi-image files, before enabling it in release builds.
+
 ## Post-V1 candidates
 
-AVIF, HEIC/HEIF, TIFF, JPEG XL, crop, watermark, metadata inspector, presets,
+JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and
 comparison tools will be evaluated after V1. Their order is intentionally
 undecided.

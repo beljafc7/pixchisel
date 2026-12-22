@@ -1,3 +1,4 @@
+import { imageFormats } from "../../types/image";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useRef, useState } from "react";
 import { ImportDropZone } from "./components/ImportDropZone";
@@ -14,7 +15,7 @@ import { WorkflowSelector } from "../workflows/WorkflowSelector";
 const imageFilters = [
   {
     name: "Images",
-    extensions: ["jpg", "jpeg", "png", "webp"],
+    extensions: imageFormats.flatMap((format) => format.extensions),
   },
 ];
 

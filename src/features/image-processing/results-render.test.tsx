@@ -142,7 +142,24 @@ describe("sidebar content order", () => {
     expect(markup).toContain("Standard");
     expect(markup).toContain("Maximum");
     expect(markup).not.toContain("Strong");
-    expect(markup).toContain("may reduce PNG colors");
+    expect(markup).toContain("may reduce colors in PNG and opaque BMP images");
+  });
+
+  it("offers BMP as a conversion target alongside the existing formats", () => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow="convert"
+      readyPaths={[]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    for (const format of ["jpeg", "png", "webp", "bmp"]) {
+      expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
+    }
   });
 
   it("places the local-processing reassurance after the primary action", () => {

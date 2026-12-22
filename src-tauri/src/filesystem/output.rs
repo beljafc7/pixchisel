@@ -327,6 +327,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Jpeg => "jpg",
         OutputFormat::Png => "png",
         OutputFormat::Webp => "webp",
+        OutputFormat::Bmp => "bmp",
     }
 }
 
@@ -1004,6 +1005,46 @@ mod tests {
     }
 
     #[test]
+    fn standard_bmp_compression_is_lossless_and_skips_a_second_write() {
+        let root = TestDirectory::new();
+        let source = root.0.join("map.bmp");
+        let pixels =
+            image::RgbImage::from_fn(63, 32, |x, y| image::Rgb([(x % 4) as u8, y as u8, 210]));
+        pixels.save(&source).unwrap();
+        let original = fs::read(&source).unwrap();
+        let mut compress = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        compress.operation = WriteOperation::Compress;
+        let result = write_transformed_image(compress).unwrap();
+        let copy = written_path(&result);
+        assert_eq!(fs::read(&source).unwrap(), original);
+        let optimized = fs::read(&copy).unwrap();
+        assert!(optimized.len() < original.len());
+        assert_eq!(image::open(&copy).unwrap().to_rgb8(), pixels);
+
+        let mut replace = request(
+            copy.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::Overwrite,
+        );
+        replace.operation = WriteOperation::Compress;
+        assert!(matches!(
+            write_transformed_image(replace).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Bmp,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(&copy).unwrap(), optimized);
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 2);
+    }
+
+    #[test]
     fn already_optimized_png_writes_no_copy_and_preserves_original() {
         let root = TestDirectory::new();
         let source = write_source(&root.0, "optimized.png");
@@ -1088,6 +1129,7 @@ mod tests {
             ("photo.jpg", OutputFormat::Jpeg),
             ("graphic.png", OutputFormat::Png),
             ("asset.webp", OutputFormat::Webp),
+            ("bitmap.bmp", OutputFormat::Bmp),
         ] {
             let directory = TestDirectory::new();
             let source = write_source(&directory.0, name);
@@ -1236,6 +1278,7 @@ mod tests {
             (OutputFormat::Jpeg, "jpg"),
             (OutputFormat::Png, "png"),
             (OutputFormat::Webp, "webp"),
+            (OutputFormat::Bmp, "bmp"),
         ] {
             let directory = TestDirectory::new();
             let source = write_source(&directory.0, "photo.png");

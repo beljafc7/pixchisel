@@ -144,6 +144,21 @@ describe("output settings", () => {
     });
   });
 
+  it("accepts BMP input, output, and already-optimized results", () => {
+    const written = {
+      status: "written", sourcePath: "/input/map.bmp", outputPath: "/output/map.bmp",
+      inputFormat: "bmp", outputFormat: "bmp", metadataDisposition: "removed",
+      originalWidth: 64, originalHeight: 32, outputWidth: 64, outputHeight: 32,
+      originalSizeBytes: 6200, outputSizeBytes: 2110, encodedSizeBytes: 2110,
+    };
+    expect(parseWriteImageResult(written)).toEqual(written);
+    expect(parseWriteImageResult({
+      status: "notSmaller", sourcePath: "/input/map.bmp", outputFormat: "bmp",
+      originalSizeBytes: 2110, candidateSizeBytes: 2110,
+    }).status).toBe("notSmaller");
+    expect(() => parseWriteImageResult({ ...written, outputFormat: "unknown" })).toThrow();
+  });
+
   it("rejects malformed written results before they reach React rendering", () => {
     expect(() => parseWriteImageResult({ status: "written", outputPath: "/output/photo.jpg" }))
       .toThrow("invalid processing result");

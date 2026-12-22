@@ -281,10 +281,8 @@ fn generate_thumbnail(
     let reader = ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(map_read_error)?;
-    match reader.format() {
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP) => {}
-        _ => return Err(decode_error()),
-    }
+    let format = reader.format().ok_or_else(decode_error)?;
+    super::inspect::SupportedImageFormat::try_from(format).map_err(|_| decode_error())?;
 
     let mut decoder = reader.into_decoder().map_err(|_| decode_error())?;
     let orientation = decoder.orientation().map_err(|_| decode_error())?;
@@ -454,6 +452,8 @@ mod tests {
         let first = root.join("first.png");
         let broken = root.join("broken.png");
         let third = root.join("third.webp");
+        let fourth = root.join("fourth.bmp");
+        DynamicImage::new_rgb8(400, 200).save(&fourth).unwrap();
         DynamicImage::new_rgb8(20, 10)
             .save(&first)
             .expect("write first fixture");
@@ -463,7 +463,7 @@ mod tests {
             .expect("write third fixture");
 
         let results = generate_thumbnail_files(
-            vec![first.clone(), broken.clone(), third.clone()],
+            vec![first.clone(), broken.clone(), third.clone(), fourth],
             cache.clone(),
         );
 
@@ -476,6 +476,14 @@ mod tests {
         assert!(
             matches!(&results[2], ThumbnailResult::Ready { path, .. } if path == third.to_str().unwrap())
         );
+        assert!(matches!(
+            &results[3],
+            ThumbnailResult::Ready {
+                width: 128,
+                height: 64,
+                ..
+            }
+        ));
         drop(cache);
         let _ = fs::remove_dir_all(root);
     }

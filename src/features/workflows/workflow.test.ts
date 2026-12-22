@@ -22,8 +22,8 @@ describe("workflow settings adapters", () => {
   });
 
   it("uses the benchmarked per-format conversion quality with no resize", () => {
-    expect(conversionQuality).toEqual({ jpeg: 92, png: 92, webp: 75 });
-    for (const format of ["jpeg", "png", "webp"] as const) {
+    expect(conversionQuality).toEqual({ jpeg: 92, png: 92, webp: 75, bmp: 92 });
+    for (const format of ["jpeg", "png", "webp", "bmp"] as const) {
       expect(createConvertSettings(format)).toMatchObject({
         outputFormat: format,
         quality: conversionQuality[format],

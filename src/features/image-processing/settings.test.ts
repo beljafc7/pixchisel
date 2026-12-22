@@ -32,6 +32,7 @@ describe("batch settings", () => {
     expect(isQualityApplicable("jpeg")).toBe(true);
     expect(isQualityApplicable("webp")).toBe(true);
     expect(isQualityApplicable("png")).toBe(false);
+    expect(isQualityApplicable("bmp")).toBe(false);
     expect(isQualityApplicable("original")).toBe(false);
   });
 

@@ -1,3 +1,4 @@
+mod bmp;
 mod encode;
 mod resize;
 mod resolution;
@@ -160,13 +161,14 @@ pub fn transform_image_with_progress_and_cancellation(
         OutputFormat::Original => input_format,
         selected => selected,
     };
-    let quality = if matches!(
-        output_format,
-        OutputFormat::Jpeg | OutputFormat::Png | OutputFormat::Webp
-    ) {
-        u8::try_from(settings.quality).map_err(|_| TransformError::EncodeFailed)?
+    let quality = if output_format == OutputFormat::Bmp
+        && (settings.output_format != OutputFormat::Original
+            || settings.resize.mode != ResizeMode::None)
+    {
+        // Only Compress may reduce a bitmap's color depth.
+        92
     } else {
-        82
+        u8::try_from(settings.quality).map_err(|_| TransformError::EncodeFailed)?
     };
     on_stage(ProcessingStage::Encoding);
     let bytes = encode_image_with_resolution(
@@ -210,12 +212,16 @@ pub fn detect_input_format(path: &Path) -> Result<OutputFormat, TransformError> 
 }
 
 fn supported_format(format: Option<ImageFormat>) -> Result<OutputFormat, TransformError> {
-    match format {
-        Some(ImageFormat::Jpeg) => Ok(OutputFormat::Jpeg),
-        Some(ImageFormat::Png) => Ok(OutputFormat::Png),
-        Some(ImageFormat::WebP) => Ok(OutputFormat::Webp),
-        _ => Err(TransformError::UnsupportedInputFormat),
-    }
+    use super::inspect::SupportedImageFormat;
+    let detected = format
+        .and_then(|format| SupportedImageFormat::try_from(format).ok())
+        .ok_or(TransformError::UnsupportedInputFormat)?;
+    Ok(match detected {
+        SupportedImageFormat::Jpeg => OutputFormat::Jpeg,
+        SupportedImageFormat::Png => OutputFormat::Png,
+        SupportedImageFormat::Webp => OutputFormat::Webp,
+        SupportedImageFormat::Bmp => OutputFormat::Bmp,
+    })
 }
 
 fn map_resize_error(error: ResizeError) -> TransformError {
@@ -277,6 +283,7 @@ mod tests {
             OutputFormat::Jpeg => "jpg",
             OutputFormat::Png => "png",
             OutputFormat::Webp => "webp",
+            OutputFormat::Bmp => "bmp",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -293,16 +300,9 @@ mod tests {
                     .unwrap();
                 bytes.into_inner()
             }
-            OutputFormat::Jpeg => encode_image(
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Bmp => encode_image(
                 &DynamicImage::ImageRgba8(image.clone()),
-                OutputFormat::Jpeg,
-                90,
-                &|| false,
-            )
-            .unwrap(),
-            OutputFormat::Webp => encode_image(
-                &DynamicImage::ImageRgba8(image.clone()),
-                OutputFormat::Webp,
+                format,
                 90,
                 &|| false,
             )
@@ -438,6 +438,79 @@ mod tests {
                 vertical: 11_811,
                 unit: resolution::ResolutionUnit::Meters,
             })
+        );
+    }
+
+    #[test]
+    fn bmp_round_trip_preserves_transparency_even_at_maximum() {
+        let pixels = RgbaImage::from_fn(7, 6, |x, y| Rgba([55, x as u8, y as u8, (x * 40) as u8]));
+        let png = write_source(OutputFormat::Png, &pixels);
+        let converted = transform_image(&png.0, &settings(OutputFormat::Bmp)).unwrap();
+        assert_eq!(
+            image::guess_format(&converted.bytes).unwrap(),
+            ImageFormat::Bmp
+        );
+        let bmp = test_path("bmp");
+        fs::write(&bmp.0, converted.bytes).unwrap();
+        for format in [OutputFormat::Png, OutputFormat::Original] {
+            let mut options = settings(format);
+            if format == OutputFormat::Original {
+                options.quality = 45;
+            }
+            let result = transform_image(&bmp.0, &options).unwrap();
+            assert_eq!(result.metadata.input_format, OutputFormat::Bmp);
+            assert_eq!(
+                image::load_from_memory(&result.bytes).unwrap().to_rgba8(),
+                pixels
+            );
+        }
+    }
+
+    #[test]
+    fn bmp_resize_keeps_physical_resolution_and_aspect_ratio() {
+        let source = write_source(
+            OutputFormat::Bmp,
+            &RgbaImage::from_pixel(12, 6, Rgba([9, 40, 12, 255])),
+        );
+        let mut bytes = fs::read(&source.0).unwrap();
+        bytes[38..42].copy_from_slice(&11811_i32.to_le_bytes());
+        bytes[42..46].copy_from_slice(&5906_i32.to_le_bytes());
+        fs::write(&source.0, &bytes).unwrap();
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 6;
+        let result = transform_image(&source.0, &options).unwrap();
+        assert_eq!(&result.bytes[38..46], &bytes[38..46]);
+        let decoded = image::load_from_memory_with_format(&result.bytes, ImageFormat::Bmp).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (6, 3));
+    }
+
+    #[test]
+    fn maximum_bmp_reduces_complex_opaque_images_while_standard_preserves_pixels() {
+        let pixels =
+            RgbaImage::from_fn(65, 33, |x, y| Rgba([(x * 3) as u8, (y * 7) as u8, 8, 255]));
+        let source = write_source(OutputFormat::Bmp, &pixels);
+        let mut options = settings(OutputFormat::Original);
+        let standard = transform_image(&source.0, &options).unwrap();
+        assert_eq!(
+            image::load_from_memory(&standard.bytes).unwrap().to_rgba8(),
+            pixels
+        );
+        options.quality = 45;
+        let maximum = transform_image(&source.0, &options).unwrap();
+        assert!(maximum.bytes.len() < standard.bytes.len());
+        assert_eq!(maximum.bytes[28], 8);
+        let decoded = image::load_from_memory(&maximum.bytes).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), pixels.dimensions());
+        assert!(decoded.pixels().all(|pixel| pixel[3] == 255));
+    }
+
+    #[test]
+    fn bmp_palette_creation_honors_cancellation() {
+        let image = DynamicImage::new_rgb8(64, 32);
+        assert_eq!(
+            encode_image(&image, OutputFormat::Bmp, 82, &|| true).unwrap_err(),
+            TransformError::Cancelled
         );
     }
 

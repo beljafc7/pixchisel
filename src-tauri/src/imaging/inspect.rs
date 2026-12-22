@@ -15,6 +15,7 @@ pub enum SupportedImageFormat {
     Jpeg,
     Png,
     Webp,
+    Bmp,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -25,6 +26,7 @@ impl TryFrom<ImageFormat> for SupportedImageFormat {
             ImageFormat::Jpeg => Ok(Self::Jpeg),
             ImageFormat::Png => Ok(Self::Png),
             ImageFormat::WebP => Ok(Self::Webp),
+            ImageFormat::Bmp => Ok(Self::Bmp),
             _ => Err(()),
         }
     }
@@ -202,7 +204,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, or WebP image.",
+        "Select a JPEG, PNG, WebP, or BMP image.",
     )
 }
 
@@ -226,7 +228,9 @@ fn map_io_error(error: io::Error) -> InspectImageError {
 fn map_image_error(error: ImageError) -> InspectImageError {
     match error {
         ImageError::Unsupported(_) => unsupported_format(),
-        ImageError::IoError(error) => map_io_error(error),
+        ImageError::IoError(error) if error.kind() != io::ErrorKind::UnexpectedEof => {
+            map_io_error(error)
+        }
         _ => InspectImageError::new(
             InspectImageErrorCode::InvalidImage,
             "The selected file is corrupt or is not a valid image.",
@@ -280,6 +284,11 @@ mod tests {
         let directory = TestDirectory::new();
         let cases = [
             (
+                "sample-bmp.dat",
+                ImageFormat::Bmp,
+                SupportedImageFormat::Bmp,
+            ),
+            (
                 "sample-jpeg.dat",
                 ImageFormat::Jpeg,
                 SupportedImageFormat::Jpeg,
@@ -331,6 +340,13 @@ mod tests {
         let error = inspect_image_file(&path).expect_err("reject corrupt fixture");
 
         assert_eq!(error.code, InspectImageErrorCode::InvalidImage);
+
+        let path = directory.path().join("broken.bmp");
+        fs::write(&path, b"BM\x00\x00").unwrap();
+        assert_eq!(
+            inspect_image_file(&path).unwrap_err().code,
+            InspectImageErrorCode::InvalidImage
+        );
     }
 
     #[test]

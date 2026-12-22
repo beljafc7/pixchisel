@@ -13,6 +13,9 @@ destination preflight, and native output-folder opening.
 The macOS `x86_64` application and DMG have been validated locally. Windows and
 native Apple Silicon builds require platform-specific runtime and installer QA.
 
+The 0.6.0 development build also supports BMP input, conversion, compression,
+and resize. See the [format roadmap](docs/ROADMAP.md#060-format-expansion).
+
 ## Technology
 
 - Tauri 2 and Rust for native integration and image processing

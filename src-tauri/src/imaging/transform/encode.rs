@@ -16,8 +16,8 @@ use super::{
 };
 
 const WEBP_MAX_DIMENSION: u32 = 16_383;
-const MAXIMUM_PNG_COLORS: usize = 256;
-const MAXIMUM_PNG_SAMPLE_FACTOR: i32 = 10;
+const MAXIMUM_COLORS: usize = 256;
+const MAXIMUM_SAMPLE_FACTOR: i32 = 10;
 
 #[cfg(test)]
 pub fn encode_image(
@@ -42,6 +42,9 @@ pub fn encode_image_with_resolution(
             encode_png_with_resolution(image, quality, physical_resolution, should_cancel)
         }
         OutputFormat::Webp => encode_webp(image, quality, should_cancel),
+        OutputFormat::Bmp => {
+            super::bmp::encode_bmp(image, quality, physical_resolution, should_cancel)
+        }
         OutputFormat::Original => Err(TransformError::UnsupportedOutputFormat),
     }
 }
@@ -144,6 +147,30 @@ fn encode_lossless_png(
     Ok(bytes)
 }
 
+pub(super) fn quantize_rgba(
+    rgba: &image::RgbaImage,
+    should_cancel: &dyn Fn() -> bool,
+) -> Result<(NeuQuant, Vec<u8>), TransformError> {
+    if should_cancel() {
+        return Err(TransformError::Cancelled);
+    }
+
+    let quantizer = NeuQuant::new(MAXIMUM_SAMPLE_FACTOR, MAXIMUM_COLORS, rgba.as_raw());
+    if should_cancel() {
+        return Err(TransformError::Cancelled);
+    }
+
+    let mut indices = Vec::with_capacity(rgba.len() / 4);
+    for (index, pixel) in rgba.as_raw().as_chunks::<4>().0.iter().enumerate() {
+        if index % 16_384 == 0 && should_cancel() {
+            return Err(TransformError::Cancelled);
+        }
+        indices.push(quantizer.index_of(pixel) as u8);
+    }
+
+    Ok((quantizer, indices))
+}
+
 fn encode_indexed_png(
     rgba: &image::RgbaImage,
     width: u32,
@@ -151,15 +178,7 @@ fn encode_indexed_png(
     physical_resolution: Option<PhysicalResolution>,
     should_cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, TransformError> {
-    if should_cancel() {
-        return Err(TransformError::Cancelled);
-    }
-
-    let quantizer = NeuQuant::new(MAXIMUM_PNG_SAMPLE_FACTOR, MAXIMUM_PNG_COLORS, rgba.as_raw());
-    if should_cancel() {
-        return Err(TransformError::Cancelled);
-    }
-
+    let (quantizer, indices) = quantize_rgba(rgba, should_cancel)?;
     let rgba_palette = quantizer.color_map_rgba();
     let rgb_palette = rgba_palette
         .as_chunks::<4>()
@@ -168,14 +187,6 @@ fn encode_indexed_png(
         .flat_map(|color| color[..3].iter().copied())
         .collect::<Vec<_>>();
     let alpha_palette = quantizer.color_map_alpha();
-    let mut indices = Vec::with_capacity((u64::from(width) * u64::from(height)) as usize);
-    for (index, pixel) in rgba.as_raw().as_chunks::<4>().0.iter().enumerate() {
-        if index % 16_384 == 0 && should_cancel() {
-            return Err(TransformError::Cancelled);
-        }
-        indices.push(quantizer.index_of(pixel) as u8);
-    }
-
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, width, height);

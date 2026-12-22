@@ -43,9 +43,9 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82 and lossless PNG optimization. Maximum uses JPEG/WebP
-quality 45 and RGBA-aware palette quantization for PNG. Convert targets a
-selected format with resize disabled: JPEG and PNG use the existing internal
+JPEG/WebP quality 82 and lossless PNG and BMP optimization. Maximum uses JPEG/WebP
+quality 45, RGBA-aware palette quantization for PNG, and optional color reduction for opaque BMP. Convert targets a
+selected format with resize disabled: JPEG, PNG, and BMP use the existing internal
 value 92, while WebP uses the corpus-selected value 75. Resize preserves format
 at internal quality 92.
 
@@ -91,8 +91,8 @@ remain colocated rather than being split into global folders by file type.
 
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
-the blocking task pool. Folder candidates use case-insensitive JPEG, PNG, and
-WebP extensions as an initial filter, are sorted by full path, and then enter the
+the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
+WebP, and BMP extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -183,7 +183,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, or WebP from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, or BMP from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -210,6 +210,12 @@ runs the same bounded Oxipng preset 2. Maximum therefore preserves dimensions
 and transparency support but may alter colors and alpha levels. Source metadata
 is omitted by the decode-to-pixels pipeline. Lossy WebP uses the quality-aware
 `webp` wrapper around statically built libwebp.
+
+BMP output uses the image crate's RGB24 and RGBA32 encoders. For opaque
+Compress inputs, the encoder compares the cost of the palette against row
+savings after four-byte alignment. Standard indexes exact RGB values.
+Maximum reuses the PNG NeuQuant pass when more than 256 colors are present.
+The writer checks the actual candidate length against the original before saving.
 
 The earlier lossless-only PNG implementation mapped Standard, Strong, and
 Maximum to Oxipng presets 2, 4, and 6. Real 3K–6K images showed that Strong took
@@ -270,7 +276,7 @@ are also not retained by the current decode-to-pixels path. Phase 2.1 therefore
 copies no source EXIF, ICC, XMP, or PNG textual metadata.
 
 Resize is the narrow exception for physical resolution. Before pixel decoding,
-the native pipeline reads JPEG JFIF density or the PNG `pHYs` chunk and passes
+the native pipeline reads JPEG density, PNG `pHYs`, or BMP pixels per meter and passes
 only that value to the matching encoder. This keeps a 300 DPI source at 300 DPI
 after resizing without retaining descriptive, location, camera, or timestamp
 metadata. WebP has no native physical-resolution field outside metadata
@@ -300,7 +306,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, and WebP; Convert and Resize remain allowed to
+applies uniformly to JPEG, PNG, WebP, and BMP; Convert and Resize remain allowed to
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -322,7 +328,7 @@ directory and invokes Finder on macOS or Explorer on Windows; React cannot pass
 an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
-JPEG, `.png` for PNG, and `.webp` for WebP. Keep-original resolves the format from
+JPEG, `.png` for PNG, `.webp` for WebP, and `.bmp` for BMP. Keep-original resolves the format from
 file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
@@ -458,7 +464,7 @@ avoid overwhelming the UI while remaining responsive.
 ## Dependency policy
 
 PixChisel uses the pure-Rust `image` crate with default features disabled and only
-the `jpeg`, `png`, and `webp` features enabled. It provides content-based format
+the `jpeg`, `png`, `webp`, and `bmp` features enabled. It provides content-based format
 detection and header-level dimension inspection without decoding the full pixel
 buffer. It is mature, actively maintained, dual-licensed under MIT or Apache-2.0,
 and introduces no native system library requirement on macOS or Windows.

@@ -1,4 +1,15 @@
-export type SupportedImageFormat = "jpeg" | "png" | "webp";
+export const imageFormats = [
+  { value: "jpeg", label: "JPEG", extensions: ["jpg", "jpeg"] },
+  { value: "png", label: "PNG", extensions: ["png"] },
+  { value: "webp", label: "WebP", extensions: ["webp"] },
+  { value: "bmp", label: "BMP", extensions: ["bmp"] },
+] as const;
+
+export type SupportedImageFormat = (typeof imageFormats)[number]["value"];
+
+export function isSupportedImageFormat(value: unknown): value is SupportedImageFormat {
+  return imageFormats.some((format) => format.value === value);
+}
 
 export interface ImageInspection {
   path: string;

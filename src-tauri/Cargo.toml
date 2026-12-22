@@ -21,7 +21,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 color_quant = "2.0.0"
 jpeg-encoder = { version = "0.7.1", default-features = false, features = ["std"] }
 oxipng = { version = "10.2.0", default-features = false }

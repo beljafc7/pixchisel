@@ -88,7 +88,7 @@ fn has_supported_extension(path: &Path) -> bool {
         .is_some_and(|extension| {
             matches!(
                 extension.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "webp"
+                "jpg" | "jpeg" | "png" | "webp" | "bmp"
             )
         })
 }
@@ -138,6 +138,7 @@ mod tests {
         let jpg = directory.file("photo.jpg");
         let png = directory.file("nested/logo.PNG");
         let webp = directory.file("nested/deeper/image.WEBP");
+        let bmp = directory.file("nested/map.BmP");
         directory.file("notes.txt");
         directory.file("document.pdf");
         directory.file(".hidden.jpg");
@@ -145,7 +146,7 @@ mod tests {
         directory.file("PixChisel Copies/generated.png");
 
         let result = discover_image_paths(vec![directory.0.clone()]).unwrap();
-        assert_eq!(result, vec![webp, png, jpg]);
+        assert_eq!(result, vec![webp, png, bmp, jpg]);
     }
 
     #[test]

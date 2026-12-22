@@ -48,7 +48,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 
 - Accept multiple image files through drag and drop and a native file picker.
 - Accept folders through drag and drop or a native directory picker, recursively
-  discovering JPEG, PNG, and WebP candidates before content inspection.
+  discovering JPEG, PNG, WebP, and BMP candidates before content inspection.
 - Recognize supported inputs and report unsupported or unreadable files clearly.
 - Show thumbnail, filename, pixel dimensions, format, and file size.
 - Allow files to be removed before processing.
@@ -61,9 +61,9 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-V1 accepts JPEG/JPG, PNG, and WebP input. BMP remains unsupported. The decoded file signature, rather than
-the filename extension alone, determines whether an input is supported. Output
-formats are fixed below.
+The development build accepts JPEG/JPG, PNG, WebP, and BMP input. PixChisel
+checks file content before accepting an image, including files with a different
+extension.
 
 Folder discovery is deterministic, does not follow directory symlinks, and
 ignores dot-hidden entries. Unsupported files found inside folders are silently
@@ -72,12 +72,13 @@ Overlapping folders and direct-file duplicates resolve to one path-based item.
 
 ### Convert
 
-Convert exposes JPEG, PNG, and WebP targets only. It applies no resize. JPEG
+Convert offers JPEG, PNG, WebP, and BMP targets. It applies no resize. JPEG
 uses internal quality 92, PNG is lossless, and WebP uses the benchmarked internal
 quality 75. The WebP value reduced a representative seventeen-image batch from
 29.35 MB at quality 92 to 11.13 MB while remaining visually comparable to the
 10.03 MB reference output. Numeric quality remains an internal implementation
 detail. Transparent pixels converted to JPEG use a white background.
+BMP exports use 24-bit RGB for opaque images and 32-bit BMP V4 for transparency.
 
 Transformation settings are batch-level and session-only. The Phase 1.4 defaults
 are keep original format, quality 82, no resize, no upscaling, and metadata
@@ -98,7 +99,11 @@ about 3–23% smaller than the prior image-rs encoder at comparable PSNR on the
 generated benchmark corpus. Keep-original means original format, not original
 bytes.
 
-Compress has a native never-grow guarantee for JPEG, PNG, and WebP. PixChisel
+For opaque BMP images, Standard uses an exact palette of up to 256 colors
+when indexing saves space. Maximum can reduce the color count to 256.
+Both presets keep transparent bitmaps in 32-bit BMP V4.
+
+Compress has a native never-grow guarantee for JPEG, PNG, WebP, and BMP. PixChisel
 encodes and optimizes in memory first. If the candidate is not strictly smaller
 than the source, it does not create or replace a file and reports Already
 Optimized. Convert and Resize may legitimately produce larger output and are not
@@ -132,7 +137,7 @@ subject to this rule.
 - Source files remain untouched during transformation.
 
 The current re-encode pipeline does not preserve source EXIF, ICC, XMP, or PNG
-textual metadata. Resize preserves JPEG and PNG physical-resolution metadata so
+textual metadata. Resize preserves JPEG, PNG, and BMP physical-resolution metadata so
 changing pixel dimensions does not silently change the source DPI. Other
 transferable metadata remains removed rather than being exposed as a preservation
 control the encoder pipeline cannot honor.
@@ -180,7 +185,7 @@ started after cancellation becomes Cancelled.
 - Display a concise warning that replacing originals cannot be undone.
 - Remove transferable image metadata from transformed output in the current V1
   pipeline and communicate that behavior directly. Resize retains supported
-  JPEG and PNG physical-resolution values.
+  JPEG, PNG, and BMP physical-resolution values.
 - Avoid partially written final files by writing safely and finalizing only after
   successful encoding.
 - Retain the selected directory and save mode only for the current session.
@@ -191,7 +196,7 @@ started after cancellation becomes Cancelled.
 - Offer an Open Output Folder action after the resolved destination exists.
 
 Copy filenames retain the source stem. JPEG normalizes to `.jpg`, PNG to `.png`,
-and WebP to `.webp`; keep-original uses the detected source format. Create Copies
+WebP to `.webp`, and BMP to `.bmp`. Keep-original uses the detected source format. Create Copies
 selects the first available numbered sibling such as `photo (1).webp`. Recursive
 folder discovery skips PixChisel's generated `PixChisel Copies` directories so
 later imports do not pull generated outputs back into the source queue.
@@ -259,7 +264,8 @@ modified product.
 
 ## Deferred features
 
-AVIF, HEIC/HEIF, TIFF, JPEG XL, crop, watermark, metadata inspector, presets,
+HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and SVG import are planned for 0.6.0.
+JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.
 

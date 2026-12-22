@@ -7,6 +7,7 @@ import {
   preflightOutputDirectory,
   writeTransformedImage,
 } from "../../lib/native/output";
+import { imageFormats } from "../../types/image";
 import { formatFileSize } from "../image-import/format";
 import {
   batchSettingsReducer,
@@ -61,12 +62,6 @@ interface TransformationOptionsProps {
   onResultsInvalidated: () => void;
   workspaceResetVersion: number;
 }
-
-const conversionFormats: Array<{ value: ConversionFormat; label: string }> = [
-  { value: "jpeg", label: "JPEG" },
-  { value: "png", label: "PNG" },
-  { value: "webp", label: "WebP" },
-];
 
 const resizeModes: Array<{ value: Exclude<ResizeMode, "none">; label: string }> = [
   { value: "width", label: "Width" },
@@ -287,13 +282,13 @@ export function TransformationOptions({
               </label>
             ))}
           </div>
-          <p className="field-note">Standard preserves maximum fidelity. Maximum creates much smaller files and may reduce PNG colors.</p>
+          <p className="field-note">Standard prioritizes quality. Maximum may reduce colors in PNG and opaque BMP images.</p>
         </fieldset>}
 
         {workflow === "convert" && <fieldset className="option-group option-group--wide">
           <legend>Format</legend>
-          <div className="segmented-control segmented-control--three">
-            {conversionFormats.map((format) => <label key={format.value}>
+          <div className="segmented-control segmented-control--two">
+            {imageFormats.map((format) => <label key={format.value}>
               <input type="radio" name="conversion-format" value={format.value} checked={conversionFormat === format.value} disabled={isRunning} onChange={() => { invalidateResults(); setConversionFormat(format.value); }} />
               <span>{format.label}</span>
             </label>)}

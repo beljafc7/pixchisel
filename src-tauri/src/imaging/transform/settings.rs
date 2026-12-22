@@ -10,6 +10,7 @@ pub enum OutputFormat {
     Jpeg,
     Png,
     Webp,
+    Bmp,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
