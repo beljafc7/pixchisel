@@ -87,6 +87,7 @@ pub enum TransformError {
     AvifDecodeFailed,
     TiffDecodeFailed,
     TiffSizeLimit,
+    GifSizeLimit,
     RequiresCopy,
     EncodeFailed,
 }
@@ -164,6 +165,11 @@ pub fn transform_image_with_progress_and_cancellation(
     {
         return Err(TransformError::TiffSizeLimit);
     }
+    if output_format == OutputFormat::Gif
+        && !super::static_gif::within_limits(target.width, target.height)
+    {
+        return Err(TransformError::GifSizeLimit);
+    }
     if target != original {
         image = image.resize_exact(target.width, target.height, FilterType::Lanczos3);
     }
@@ -182,9 +188,11 @@ pub fn transform_image_with_progress_and_cancellation(
             (ResizeMode::None, _) => return Err(TransformError::EncodeFailed),
             _ => 75,
         }
-    } else if matches!(output_format, OutputFormat::Bmp | OutputFormat::Tiff)
-        && (settings.output_format != OutputFormat::Original
-            || settings.resize.mode != ResizeMode::None)
+    } else if matches!(
+        output_format,
+        OutputFormat::Bmp | OutputFormat::Tiff | OutputFormat::Gif
+    ) && (settings.output_format != OutputFormat::Original
+        || settings.resize.mode != ResizeMode::None)
     {
         // Only Compress uses the Maximum preset for these formats.
         92
@@ -247,6 +255,7 @@ fn output_for_source(format: SupportedImageFormat) -> OutputFormat {
         SupportedImageFormat::Heic => OutputFormat::Heic,
         SupportedImageFormat::Avif => OutputFormat::Avif,
         SupportedImageFormat::Tiff => OutputFormat::Tiff,
+        SupportedImageFormat::Gif => OutputFormat::Gif,
     }
 }
 
@@ -316,6 +325,7 @@ mod tests {
             OutputFormat::Heic => "heic",
             OutputFormat::Avif => "avif",
             OutputFormat::Tiff => "tiff",
+            OutputFormat::Gif => "gif",
             OutputFormat::Original => unreachable!(),
         };
         let path = test_path(extension);
@@ -337,6 +347,7 @@ mod tests {
             | OutputFormat::Bmp
             | OutputFormat::Heic
             | OutputFormat::Avif
+            | OutputFormat::Gif
             | OutputFormat::Tiff => encode_image(
                 &DynamicImage::ImageRgba8(image.clone()),
                 format,
@@ -475,6 +486,56 @@ mod tests {
                 vertical: 11_811,
                 unit: resolution::ResolutionUnit::Meters,
             })
+        );
+    }
+
+    #[test]
+    fn gif_converts_to_and_from_every_other_format_and_resizes_as_a_still() {
+        let pixels = RgbaImage::from_fn(64, 32, |x, y| {
+            Rgba([x as u8, (y % 3) as u8, 90, if x < 16 { 0 } else { 255 }])
+        });
+        let source = write_source(OutputFormat::Gif, &pixels);
+        for format in [
+            OutputFormat::Jpeg,
+            OutputFormat::Png,
+            OutputFormat::Webp,
+            OutputFormat::Bmp,
+            OutputFormat::Heic,
+            OutputFormat::Avif,
+            OutputFormat::Tiff,
+        ] {
+            let result = transform_image(&source.0, &settings(format)).unwrap();
+            assert_eq!(result.metadata.input_format, OutputFormat::Gif);
+            let file = test_path("dat");
+            fs::write(&file.0, result.bytes).unwrap();
+            let back = transform_image(&file.0, &settings(OutputFormat::Gif)).unwrap();
+            assert_eq!(back.metadata.input_format, format);
+            let image = crate::imaging::static_gif::Still::read(&back.bytes[..])
+                .unwrap()
+                .decode()
+                .into_rgba8();
+            assert_eq!(image.dimensions(), (64, 32));
+            assert_eq!(
+                image.get_pixel(3, 3)[3],
+                if format == OutputFormat::Jpeg { 255 } else { 0 }
+            );
+            assert_eq!(image.get_pixel(60, 3)[3], 255);
+        }
+        let mut options = settings(OutputFormat::Original);
+        options.resize.mode = ResizeMode::Width;
+        options.resize.width = 32;
+        let result = transform_image(&source.0, &options).unwrap();
+        assert_eq!(
+            crate::imaging::static_gif::Still::read(&result.bytes[..])
+                .unwrap()
+                .dimensions,
+            (32, 16)
+        );
+        options.resize.width = 16000;
+        options.allow_upscaling = true;
+        assert_eq!(
+            transform_image(&source.0, &options).unwrap_err(),
+            TransformError::GifSizeLimit
         );
     }
 

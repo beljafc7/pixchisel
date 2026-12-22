@@ -38,6 +38,9 @@ pub(super) fn encode_image_with_resolution(
     should_cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, TransformError> {
     match format {
+        OutputFormat::Gif => {
+            crate::imaging::static_gif::encode(image, quality == 45, should_cancel)
+        }
         OutputFormat::Tiff => {
             crate::imaging::tiff::encode(image, quality == 45, tiff_density, should_cancel)
         }

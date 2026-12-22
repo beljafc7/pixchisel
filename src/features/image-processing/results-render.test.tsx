@@ -142,10 +142,10 @@ describe("sidebar content order", () => {
     expect(markup).toContain("Standard");
     expect(markup).toContain("Maximum");
     expect(markup).not.toContain("Strong");
-    expect(markup).toContain("may reduce colors in PNG and opaque BMP images");
+    expect(markup).toContain("may reduce colors in PNG, GIF, and opaque BMP images");
   });
 
-  it("offers HEIC, AVIF, and TIFF as conversion targets and explains copy protection", () => {
+  it("offers all conversion targets and explains copy protection", () => {
     const markup = renderToStaticMarkup(<TransformationOptions
       workflow="convert"
       requiresCopy
@@ -159,7 +159,7 @@ describe("sidebar content order", () => {
       workspaceResetVersion={0}
     />);
     expect(markup).toContain("Use Create Copies");
-    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff"]) {
+    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff", "gif"]) {
       expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
     }
   });

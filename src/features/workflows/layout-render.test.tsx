@@ -16,7 +16,7 @@ describe("application layout rendering", () => {
     expect(markup).toContain("Smaller images.");
     expect(markup).toContain("Same great quality.");
     expect(markup).toContain("Drop images here");
-    expect(markup).toContain("HEIC/HEIF, AVIF, TIFF");
+    expect(markup).toContain("HEIC/HEIF, AVIF, TIFF, GIF (static)");
     expect(markup).toContain("Export settings");
     expect(markup).toContain('aria-current="page"');
   });

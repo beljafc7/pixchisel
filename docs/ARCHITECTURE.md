@@ -43,9 +43,10 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82, HEIC/AVIF quality 60, and lossless PNG, BMP, and TIFF optimization.
+JPEG/WebP quality 82, HEIC/AVIF quality 60, lossless PNG, BMP, and TIFF optimization,
+and GIF palette compaction.
 Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
-for PNG, and optional color reduction for opaque BMP. Convert disables resize
+for PNG, and optional color reduction for GIF and opaque BMP. Convert disables resize
 and uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
 Resize preserves format at internal quality 75 for HEIC and AVIF and 92 otherwise.
 
@@ -92,7 +93,7 @@ remain colocated rather than being split into global folders by file type.
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
 the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
-WebP, BMP, HEIC, HEIF, AVIF, TIF, and TIFF extensions as an initial filter, are sorted by full path, and then enter the
+WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, and GIF extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -183,7 +184,7 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, or TIFF from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, or GIF from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
 keep-original, the detected input format becomes the encoder format. This phase
@@ -237,6 +238,18 @@ TIFF exports use Deflate with horizontal prediction at the Balanced level.
 Maximum also tries Best with and without horizontal prediction, checks
 cancellation between candidates, and selects the shortest encoding.
 The writer retains its final size check. RGBA output declares straight alpha.
+
+The `gif` decoder validates the logical canvas and reads one indexed frame,
+including interlacing and local palettes. It checks for another frame before
+accepting the image, regardless of loop settings or delays. Inspection keeps
+indices until thumbnails or transformations need RGBA pixels. Those paths
+place offset frames on the logical canvas. GIF input and output have a
+64-million-pixel limit and a 32,768-pixel limit per side.
+
+The GIF encoder maps alpha below 128 to one transparent palette entry. It
+tries exact indexing first and uses NeuQuant for more than 256 colors.
+Transparent pixels stay out of the quantizer. Maximum also tries 128 entries
+and keeps the smaller file. Conversion and resize use the full palette.
 
 BMP output uses the image crate's RGB24 and RGBA32 encoders. For opaque
 Compress inputs, the encoder compares the cost of the palette against row
@@ -333,7 +346,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, and TIFF. Convert and Resize may
+applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, and GIF. Convert and Resize may
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -356,7 +369,7 @@ an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
 JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF,
-`.avif` for AVIF, and `.tiff` for TIFF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
+`.avif` for AVIF, `.tiff` for TIFF, and `.gif` for GIF. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
 a race from overwriting a newly appeared destination. If the destination

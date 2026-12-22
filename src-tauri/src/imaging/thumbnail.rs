@@ -498,6 +498,28 @@ mod tests {
     }
 
     #[test]
+    fn gif_thumbnail_preserves_aspect_and_alpha() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("drawing.GIF");
+        let pixels = DynamicImage::new_rgba8(320, 160);
+        fs::write(
+            &source,
+            crate::imaging::static_gif::encode(&pixels, false, &|| false).unwrap(),
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a GIF thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().to_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(0, 0)[3], 0);
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn tif_thumbnail_uses_display_dimensions_after_rotation() {
         use ::tiff::{
             encoder::{colortype, TiffEncoder},

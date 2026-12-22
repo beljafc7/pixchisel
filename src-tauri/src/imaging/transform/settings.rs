@@ -14,6 +14,7 @@ pub enum OutputFormat {
     Heic,
     Avif,
     Tiff,
+    Gif,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -169,6 +170,10 @@ mod tests {
     #[test]
     fn every_enum_value_uses_the_typescript_spelling() {
         assert_eq!(
+            serde_json::to_value(OutputFormat::Gif).unwrap(),
+            json!("gif")
+        );
+        assert_eq!(
             serde_json::to_value(OutputFormat::Tiff).unwrap(),
             json!("tiff")
         );
@@ -231,7 +236,7 @@ mod tests {
     #[test]
     fn malformed_or_unknown_contract_values_fail_cleanly() {
         let mut json = compatible_json();
-        json["outputFormat"] = json!("gif");
+        json["outputFormat"] = json!("unknown");
         assert!(serde_json::from_value::<BatchSettings>(json).is_err());
 
         let mut json = compatible_json();

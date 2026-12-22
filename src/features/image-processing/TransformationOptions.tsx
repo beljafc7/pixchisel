@@ -286,7 +286,7 @@ export function TransformationOptions({
               </label>
             ))}
           </div>
-          <p className="field-note">Standard prioritizes quality. Maximum may reduce colors in PNG and opaque BMP images.</p>
+          <p className="field-note">Standard prioritizes quality. Maximum may reduce colors in PNG, GIF, and opaque BMP images.</p>
         </fieldset>}
 
         {workflow === "convert" && <fieldset className="option-group option-group--wide">
@@ -298,6 +298,7 @@ export function TransformationOptions({
             </label>)}
           </div>
           {conversionFormat === "heic" && <p className="field-note">Saves an 8-bit HEIC photo (.heic).</p>}
+          {conversionFormat === "gif" && <p className="field-note">Static GIFs support up to 256 colors. Pixels are either fully transparent or fully opaque.</p>}
           {conversionFormat === "tiff" && <p className="field-note">Saves a single-page TIFF with lossless compression (.tiff).</p>}
           {conversionFormat === "avif" && <p className="field-note">Saves an 8-bit AVIF image (.avif).</p>}
           {conversionFormat === "jpeg" && <p className="field-note">Transparent areas will use a white background.</p>}

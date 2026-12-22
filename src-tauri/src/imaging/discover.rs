@@ -88,7 +88,17 @@ fn has_supported_extension(path: &Path) -> bool {
         .is_some_and(|extension| {
             matches!(
                 extension.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" | "heif" | "avif" | "tif" | "tiff"
+                "jpg"
+                    | "jpeg"
+                    | "png"
+                    | "webp"
+                    | "bmp"
+                    | "heic"
+                    | "heif"
+                    | "avif"
+                    | "tif"
+                    | "tiff"
+                    | "gif"
             )
         })
 }
@@ -140,6 +150,7 @@ mod tests {
         let webp = directory.file("nested/deeper/image.WEBP");
         let bmp = directory.file("nested/map.BmP");
         let avif = directory.file("art.AvIf");
+        let gif = directory.file("drawing.GiF");
         let tif = directory.file("scan.TIF");
         let tiff = directory.file("scan.TiFf");
         let heic = directory.file("phone.HEIC");
@@ -153,7 +164,7 @@ mod tests {
         let result = discover_image_paths(vec![directory.0.clone()]).unwrap();
         assert_eq!(
             result,
-            vec![avif, webp, png, bmp, heic, heif, jpg, tif, tiff]
+            vec![avif, gif, webp, png, bmp, heic, heif, jpg, tif, tiff]
         );
     }
 

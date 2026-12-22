@@ -164,6 +164,7 @@ describe("output settings", () => {
     ["avif", "avif"],
     ["tif", "tiff"],
     ["tiff", "tiff"],
+    ["gif", "gif"],
   ])("accepts %s input and %s output", (extension, format) => {
     const result = {
       status: "written", sourcePath: `/input/phone.${extension}`, outputPath: `/output/phone.${format}`,

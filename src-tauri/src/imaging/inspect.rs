@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::{heif, tiff, transform::TransformError};
+use super::{heif, static_gif, tiff, transform::TransformError};
 use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::Serialize;
 
@@ -20,6 +20,7 @@ pub enum SupportedImageFormat {
     Heic,
     Avif,
     Tiff,
+    Gif,
 }
 
 impl TryFrom<ImageFormat> for SupportedImageFormat {
@@ -102,6 +103,7 @@ pub(super) enum ImageSource {
     Standard(SupportedImageFormat, ImageReader<BufReader<fs::File>>),
     Heif(heif::Photo),
     Tiff(Box<tiff::Page>),
+    Gif(static_gif::Still),
 }
 
 impl ImageSource {
@@ -115,6 +117,11 @@ impl ImageSource {
         let reader = ImageReader::new(input)
             .with_guessed_format()
             .map_err(map_io_error)?;
+        if reader.format() == Some(ImageFormat::Gif) {
+            return static_gif::Still::read(reader.into_inner())
+                .map(Self::Gif)
+                .map_err(map_gif_error);
+        }
         if reader.format() == Some(ImageFormat::Tiff) {
             return tiff::Page::read(reader.into_inner())
                 .map(|page| Self::Tiff(Box::new(page)))
@@ -132,6 +139,7 @@ impl ImageSource {
             Self::Standard(format, _) => *format,
             Self::Heif(photo) => photo.format,
             Self::Tiff(_) => SupportedImageFormat::Tiff,
+            Self::Gif(_) => SupportedImageFormat::Gif,
         }
     }
 
@@ -139,7 +147,7 @@ impl ImageSource {
         match self {
             Self::Heif(photo) => photo.requires_copy,
             Self::Tiff(page) => page.requires_copy,
-            Self::Standard(..) => false,
+            Self::Standard(..) | Self::Gif(_) => false,
         }
     }
 
@@ -148,6 +156,7 @@ impl ImageSource {
             Self::Standard(_, reader) => reader.into_dimensions().map_err(map_image_error),
             Self::Heif(photo) => Ok(photo.dimensions),
             Self::Tiff(page) => Ok(page.dimensions),
+            Self::Gif(still) => Ok(still.dimensions),
         }
     }
 
@@ -155,6 +164,7 @@ impl ImageSource {
         match self {
             Self::Heif(photo) => photo.decode(),
             Self::Tiff(page) => page.decode(),
+            Self::Gif(still) => Ok(still.decode()),
             Self::Standard(_, reader) => {
                 let mut decoder = reader
                     .into_decoder()
@@ -278,7 +288,7 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
 fn unsupported_format() -> InspectImageError {
     InspectImageError::new(
         InspectImageErrorCode::UnsupportedFormat,
-        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, or TIFF image.",
+        "Select a JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, or static GIF image.",
     )
 }
 
@@ -297,6 +307,22 @@ fn map_io_error(error: io::Error) -> InspectImageError {
             "The selected file could not be read.",
         ),
     }
+}
+
+fn map_gif_error(error: static_gif::Error) -> InspectImageError {
+    use InspectImageErrorCode::{InvalidImage, UnsupportedFormat};
+    let (code, message) = match error {
+        static_gif::Error::Animated => (
+            UnsupportedFormat,
+            "Choose a static GIF. Animated GIFs are not supported.",
+        ),
+        static_gif::Error::TooLarge => (
+            InvalidImage,
+            "GIF images must be at most 64 megapixels and 32,768 pixels per side.",
+        ),
+        static_gif::Error::Invalid => (InvalidImage, "The GIF file is damaged or incomplete."),
+    };
+    InspectImageError::new(code, message)
 }
 
 fn map_tiff_error(error: tiff::Error) -> InspectImageError {
@@ -500,6 +526,54 @@ mod tests {
             assert_eq!(result.format, SupportedImageFormat::Avif);
             assert_eq!(result.requires_copy, protected);
         }
+    }
+
+    #[test]
+    fn gif_inspection_accepts_87a_and_89a_by_content_and_rejects_corruption() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("drawing.png");
+        let mut bytes = *b"GIF87a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;";
+        for version in [b"87a", b"89a"] {
+            bytes[3..6].copy_from_slice(version);
+            fs::write(&path, bytes).unwrap();
+            let image = inspect_image_file(&path).unwrap();
+            assert_eq!(image.format, SupportedImageFormat::Gif);
+            assert_eq!((image.width, image.height), (1, 1));
+        }
+        for len in [19, bytes.len() - 1] {
+            fs::write(&path, &bytes[..len]).unwrap();
+            assert_eq!(
+                inspect_image_file(&path).unwrap_err().code,
+                InspectImageErrorCode::InvalidImage
+            );
+        }
+        bytes[6..10].copy_from_slice(&[255; 4]);
+        fs::write(&path, bytes).unwrap();
+        assert!(inspect_image_file(&path)
+            .unwrap_err()
+            .message
+            .contains("64 megapixels"));
+    }
+
+    #[test]
+    fn gif_inspection_rejects_two_frames_even_without_loop_or_delay() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("motion.GIF");
+        let mut encoder = gif::Encoder::new(Vec::new(), 1, 1, &[0, 0, 0, 255, 255, 255]).unwrap();
+        for index in [0, 1] {
+            encoder
+                .write_frame(&gif::Frame {
+                    width: 1,
+                    height: 1,
+                    buffer: vec![index].into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        fs::write(&path, encoder.into_inner().unwrap()).unwrap();
+        let error = inspect_image_file(&path).unwrap_err();
+        assert_eq!(error.code, InspectImageErrorCode::UnsupportedFormat);
+        assert!(error.message.contains("Animated GIFs"));
     }
 
     #[test]

@@ -328,6 +328,7 @@ fn extension(format: OutputFormat) -> &'static str {
         OutputFormat::Heic => "heic",
         OutputFormat::Avif => "avif",
         OutputFormat::Tiff => "tiff",
+        OutputFormat::Gif => "gif",
     }
 }
 
@@ -575,6 +576,11 @@ fn map_transform_error(error: TransformError) -> WriteImageError {
         WriteImageError::new(
             WriteImageErrorCode::TransformFailed,
             "This TIFF image is damaged or uses unsupported encoding.",
+        )
+    } else if error == TransformError::GifSizeLimit {
+        WriteImageError::new(
+            WriteImageErrorCode::TransformFailed,
+            "GIF output is limited to 64 megapixels. Choose smaller dimensions.",
         )
     } else if error == TransformError::TiffSizeLimit {
         WriteImageError::new(
@@ -1042,6 +1048,57 @@ mod tests {
             layout: heic_rs::PixelLayout::Rgba8,
         };
         heic_rs::encode(&source, &heic_rs::EncodeOptions::lossy(quality)).unwrap()
+    }
+
+    #[test]
+    fn gif_compression_removes_unused_colors_skips_equal_sizes_and_rechecks_animation() {
+        let root = TestDirectory::new();
+        let source = root.0.join("drawing.gif");
+        let make_gif = |count| {
+            let mut encoder = gif::Encoder::new(Vec::new(), 8, 4, &[40; 768]).unwrap();
+            for _ in 0..count {
+                encoder
+                    .write_frame(&gif::Frame {
+                        width: 8,
+                        height: 4,
+                        buffer: vec![0; 32].into(),
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
+            encoder.into_inner().unwrap()
+        };
+        let original = make_gif(1);
+        fs::write(&source, &original).unwrap();
+        let mut job = request(
+            source.clone(),
+            root.0.clone(),
+            OutputFormat::Original,
+            ConflictPolicy::CreateCopy,
+        );
+        job.operation = WriteOperation::Compress;
+        let copy = written_path(&write_transformed_image(job.clone()).unwrap());
+        assert_eq!(copy, root.0.join("drawing (1).gif"));
+        assert_eq!(fs::read(&source).unwrap(), original);
+        let optimized = fs::read(&copy).unwrap();
+        assert!(optimized.len() < original.len());
+        job.source_path = copy.clone();
+        job.destination = WriteDestination::ReplaceOriginal;
+        assert!(matches!(
+            write_transformed_image(job.clone()).unwrap(),
+            WriteImageResult::NotSmaller {
+                output_format: OutputFormat::Gif,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(&copy).unwrap(), optimized);
+        let animation = make_gif(2);
+        fs::write(&copy, &animation).unwrap();
+        assert_eq!(
+            write_transformed_image(job).unwrap_err().code,
+            WriteImageErrorCode::TransformFailed
+        );
+        assert_eq!(fs::read(&copy).unwrap(), animation);
     }
 
     #[test]

@@ -3,6 +3,7 @@ mod discover;
 mod heic;
 mod heif;
 mod inspect;
+mod static_gif;
 mod thumbnail;
 mod tiff;
 pub mod transform;

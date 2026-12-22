@@ -48,7 +48,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 
 - Accept multiple image files through drag and drop and a native file picker.
 - Accept folders through drag and drop or a native directory picker, recursively
-  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, and TIFF candidates before content inspection.
+  discovering JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, and GIF candidates before content inspection.
 - Recognize supported inputs and report unsupported or unreadable files clearly.
 - Show thumbnail, filename, pixel dimensions, format, and file size.
 - Allow files to be removed before processing.
@@ -61,7 +61,7 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, and TIFF input. PixChisel
+The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, and static GIF input. PixChisel
 checks file content before accepting an image, including files with a different
 extension.
 
@@ -81,6 +81,10 @@ rejects multiple pages and subimages. TIFF input and output are limited to
 16-bit or CMYK originals, associated alpha, embedded ICC profiles, and detected
 Photoshop layer data. Output does not retain layers or color profiles.
 
+GIF import accepts one frame, including interlaced images. Animated GIFs are
+rejected during import and before writing. GIF input and output are limited to
+64 million pixels and 32,768 pixels per side.
+
 Folder discovery is deterministic, does not follow directory symlinks, and
 ignores dot-hidden entries. Unsupported files found inside folders are silently
 omitted; explicitly supplied unsupported files retain actionable errors.
@@ -88,7 +92,7 @@ Overlapping folders and direct-file duplicates resolve to one path-based item.
 
 ### Convert
 
-Convert offers JPEG, PNG, WebP, BMP, HEIC, AVIF, and TIFF targets. It applies no resize. JPEG
+Convert offers JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, and static GIF targets. It applies no resize. JPEG
 uses internal quality 92, PNG is lossless, and WebP uses the benchmarked internal
 quality 75. The WebP value reduced a representative seventeen-image batch from
 29.35 MB at quality 92 to 11.13 MB while remaining visually comparable to the
@@ -96,6 +100,10 @@ quality 75. The WebP value reduced a representative seventeen-image batch from
 detail. Transparent pixels converted to JPEG use a white background.
 BMP exports use 24-bit RGB for opaque images and 32-bit BMP V4 for transparency.
 HEIC and AVIF use lossy 8-bit encoding at internal quality 75.
+GIF writes one frame using up to 256 palette entries. Alpha values below 128
+become transparent. Other pixels become opaque. Conversion and resize reduce
+colors when the result exceeds the palette limit.
+
 TIFF writes a single page with lossless Deflate compression. It retains
 supported 8-bit and 16-bit sample depths. CMYK converts to RGB, bilevel scans
 expand to 8-bit grayscale, and associated alpha converts to straight alpha.
@@ -125,6 +133,10 @@ when indexing saves space. Maximum can reduce the color count to 256.
 Both presets keep transparent bitmaps in 32-bit BMP V4.
 
 HEIC and AVIF use internal quality 60 for Standard and 45 for Maximum.
+
+Standard GIF compression removes unused palette entries and keeps exact colors
+when they fit in 256 entries. Maximum also tries a 128-entry palette when
+available colors exceed 128 and uses it only if it saves additional space.
 
 Both TIFF presets use lossless compression. Maximum tries two additional
 Deflate settings and keeps the smallest result, including the Standard candidate.
@@ -223,7 +235,7 @@ started after cancellation becomes Cancelled.
 - Offer an Open Output Folder action after the resolved destination exists.
 
 Copy filenames retain the source stem. JPEG normalizes to `.jpg`, PNG to `.png`,
-WebP to `.webp`, BMP to `.bmp`, HEIC/HEIF to `.heic`, AVIF to `.avif`, and TIFF to `.tiff`.
+WebP to `.webp`, BMP to `.bmp`, HEIC/HEIF to `.heic`, AVIF to `.avif`, TIFF to `.tiff`, and GIF to `.gif`.
 Keep-original uses the detected source format. Create Copies
 selects the first available numbered sibling such as `photo (1).webp`. Recursive
 folder discovery skips PixChisel's generated `PixChisel Copies` directories so
@@ -292,7 +304,7 @@ modified product.
 
 ## Deferred features
 
-Static GIF, ICO, and SVG import are planned for 0.6.0.
+ICO and SVG import are planned for 0.6.0.
 JPEG XL, crop, watermark, metadata inspector, presets,
 recursive folder processing, watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.

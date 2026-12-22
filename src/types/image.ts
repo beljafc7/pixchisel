@@ -3,9 +3,10 @@ export const imageFormats = [
   { value: "png", label: "PNG", extensions: ["png"] },
   { value: "webp", label: "WebP", extensions: ["webp"] },
   { value: "bmp", label: "BMP", extensions: ["bmp"] },
-  { value: "heic", label: "HEIC", extensions: ["heic", "heif"] },
+  { value: "heic", label: "HEIC", importLabel: "HEIC/HEIF", extensions: ["heic", "heif"] },
   { value: "avif", label: "AVIF", extensions: ["avif"] },
   { value: "tiff", label: "TIFF", extensions: ["tif", "tiff"] },
+  { value: "gif", label: "GIF", importLabel: "GIF (static)", extensions: ["gif"] },
 ] as const;
 
 export type SupportedImageFormat = (typeof imageFormats)[number]["value"];
