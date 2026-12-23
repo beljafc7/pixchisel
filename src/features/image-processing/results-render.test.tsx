@@ -105,6 +105,7 @@ describe("save destination rendering", () => {
       {...handlers}
       output={{ saveMode: "createCopies", outputDirectory: null }}
       copyDestination={null}
+      needsSharedFolder
     />);
     expect(markup).toContain("Images come from different folders.");
     expect(markup).toContain("Select one folder to keep all copies together.");
@@ -126,6 +127,27 @@ describe("save destination rendering", () => {
 });
 
 describe("sidebar content order", () => {
+  it("only requests a shared folder when ready images come from different folders", () => {
+    const render = (paths: string[]) => renderToStaticMarkup(<TransformationOptions
+      workflow="convert"
+      readyPaths={paths}
+      queuePaths={paths}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    const empty = render([]);
+    expect(empty).toContain("No valid images are ready");
+    expect(empty).not.toContain("different folders");
+    expect(empty).not.toContain("Select one output folder");
+    const mixed = render(["/one/photo.heic", "/two/photo.avif"]);
+    expect(mixed).toContain("Images come from different folders.");
+    expect(mixed).toContain("Select one output folder");
+  });
+
   it("offers only Standard and Maximum compression", () => {
     const markup = renderToStaticMarkup(<TransformationOptions
       workflow="compress"

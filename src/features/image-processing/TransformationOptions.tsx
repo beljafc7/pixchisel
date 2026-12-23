@@ -105,6 +105,7 @@ export function TransformationOptions({
   const [conversionFormat, setConversionFormat] = useState<ConversionFormat>("jpeg");
   const [output, setOutput] = useState(createDefaultOutputSettings);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [preflighting, setPreflighting] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [lastBatchPaths, setLastBatchPaths] = useState<string[]>([]);
@@ -130,6 +131,7 @@ export function TransformationOptions({
     () => resolveCopyDestination(readyPaths, output.outputDirectory),
     [output.outputDirectory, readyPaths],
   );
+  const needsSharedFolder = readyImageCount > 0 && !copyDestination;
   const reducesToIcon = settings.outputFormat === "ico" && exceedsIconSize;
   const copiesOnly = requiresCopy || reducesToIcon || hasSvg;
   const unsafeReplacement = copiesOnly && output.saveMode === "replaceOriginals";
@@ -177,7 +179,7 @@ export function TransformationOptions({
 
   async function startBatch(paths: string[], resetAll: boolean) {
     if (
-      isRunning ||
+      isRunning || preflighting ||
       unsafeReplacement ||
       paths.length === 0 ||
       !settingsAreValid ||
@@ -185,6 +187,8 @@ export function TransformationOptions({
     ) return;
     if (output.saveMode === "createCopies") {
       if (!copyDestination) return;
+      setPreflighting(true);
+      onRunningChange(true);
       try {
         await preflightOutputDirectory(copyDestination.preflightPath);
         setFolderError(null);
@@ -192,7 +196,10 @@ export function TransformationOptions({
         const message = normalizeOutputError(error);
         setFolderError(message);
         setStatusMessage(message);
+        onRunningChange(false);
         return;
+      } finally {
+        setPreflighting(false);
       }
     }
     const token: CancellationToken = {
@@ -351,6 +358,7 @@ export function TransformationOptions({
           <SaveDestinationControls
             output={output}
             copyDestination={copyDestination}
+            needsSharedFolder={needsSharedFolder}
             disabled={isRunning}
             onChooseDirectory={() => void chooseOutputDirectory()}
             onResetCopyDestination={() => {
@@ -408,7 +416,7 @@ export function TransformationOptions({
             ? "Choose Create Copies to protect the originals"
             : !settingsAreValid
             ? "Check the highlighted settings"
-            : output.saveMode === "createCopies" && !copyDestination
+            : output.saveMode === "createCopies" && needsSharedFolder
               ? "Select one output folder for images from different locations"
               : futureProcessingReady
                 ? "Ready for batch processing"
@@ -432,7 +440,7 @@ export function TransformationOptions({
             ref={primaryAction}
             className={`primary-button${batchComplete ? " primary-button--complete" : ""}`}
             type="button"
-            disabled={!futureProcessingReady || isRunning || batchComplete}
+            disabled={!futureProcessingReady || isRunning || preflighting || batchComplete}
             onClick={() => void startBatch(readyPaths, true)}
           >
             {batchComplete
@@ -457,6 +465,7 @@ export function TransformationOptions({
 interface SaveDestinationControlsProps {
   output: OutputSettings;
   copyDestination: CopyDestination | null;
+  needsSharedFolder?: boolean;
   disabled: boolean;
   onChooseDirectory: () => void;
   onResetCopyDestination: () => void;
@@ -466,6 +475,7 @@ interface SaveDestinationControlsProps {
 export function SaveDestinationControls({
   output,
   copyDestination,
+  needsSharedFolder = false,
   disabled,
   onChooseDirectory,
   onResetCopyDestination,
@@ -502,7 +512,9 @@ export function SaveDestinationControls({
             ? "Creates copies in a PixChisel Copies subfolder next to the originals. Original files stay unchanged."
             : copyDestination
               ? "Creates copies in the selected folder. Original files stay unchanged."
-              : "Images come from different folders. Select one folder to keep all copies together."}
+              : needsSharedFolder
+                ? "Images come from different folders. Select one folder to keep all copies together."
+                : "Add images to use the default copy folder or select a folder now."}
         </p>
         {copyDestination && !copyDestination.automatic && <div className="output-path">
           <span>Output folder</span>

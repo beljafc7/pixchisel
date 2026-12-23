@@ -1,5 +1,7 @@
 mod avif;
 mod discover;
+#[cfg(test)]
+mod format_matrix;
 mod heic;
 mod heif;
 mod ico;

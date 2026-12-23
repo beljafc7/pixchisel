@@ -7,7 +7,11 @@ use std::{
 };
 
 use super::{heif, ico, static_gif, svg, tiff, transform::TransformError};
-use image::{error::ImageError, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{
+    codecs::{png::PngDecoder, webp::WebPDecoder},
+    error::ImageError,
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits,
+};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -102,7 +106,7 @@ impl InspectImageError {
 }
 
 pub(super) enum ImageSource {
-    Standard(SupportedImageFormat, ImageReader<BufReader<fs::File>>),
+    Standard(SupportedImageFormat, Box<dyn ImageDecoder>),
     Heif(heif::Photo),
     Tiff(Box<tiff::Page>),
     Gif(static_gif::Still),
@@ -146,7 +150,26 @@ impl ImageSource {
             .format()
             .and_then(|f| SupportedImageFormat::try_from(f).ok())
             .ok_or_else(unsupported_format)?;
-        Ok(Self::Standard(format, reader))
+        // Inspect the same decoder used for the write. A still export would discard animation.
+        let decoder: Box<dyn ImageDecoder> = match format {
+            SupportedImageFormat::Png => {
+                let png = PngDecoder::with_limits(reader.into_inner(), Limits::default())
+                    .map_err(map_image_error)?;
+                if png.is_apng().map_err(map_image_error)? {
+                    return Err(animated_image("PNG"));
+                }
+                Box::new(png)
+            }
+            SupportedImageFormat::Webp => {
+                let webp = WebPDecoder::new(reader.into_inner()).map_err(map_image_error)?;
+                if webp.has_animation() {
+                    return Err(animated_image("WebP"));
+                }
+                Box::new(webp)
+            }
+            _ => Box::new(reader.into_decoder().map_err(map_image_error)?),
+        };
+        Ok(Self::Standard(format, decoder))
     }
 
     pub fn format(&self) -> SupportedImageFormat {
@@ -166,13 +189,17 @@ impl ImageSource {
             Self::Tiff(page) => page.requires_copy,
             Self::Ico(icon) => icon.images.len() > 1,
             Self::Svg(_) => true,
-            Self::Standard(..) | Self::Gif(_) => false,
+            Self::Standard(_, decoder) => {
+                let color = decoder.color_type();
+                color.bytes_per_pixel() > color.channel_count()
+            }
+            Self::Gif(_) => false,
         }
     }
 
     fn dimensions(self) -> Result<(u32, u32), InspectImageError> {
         match self {
-            Self::Standard(_, reader) => reader.into_dimensions().map_err(map_image_error),
+            Self::Standard(_, decoder) => Ok(decoder.dimensions()),
             Self::Heif(photo) => Ok(photo.dimensions),
             Self::Tiff(page) => Ok(page.dimensions),
             Self::Gif(still) => Ok(still.dimensions),
@@ -188,10 +215,7 @@ impl ImageSource {
             Self::Gif(still) => Ok(still.decode()),
             Self::Ico(icon) => Ok(icon.into_primary()),
             Self::Svg(drawing) => drawing.render(drawing.dimensions.0, drawing.dimensions.1),
-            Self::Standard(_, reader) => {
-                let mut decoder = reader
-                    .into_decoder()
-                    .map_err(|_| TransformError::DecodeFailed)?;
+            Self::Standard(_, mut decoder) => {
                 let orientation = decoder
                     .orientation()
                     .map_err(|_| TransformError::DecodeFailed)?;
@@ -306,6 +330,13 @@ fn inspection_result(path: &Path) -> ImageInspectionResult {
             error,
         },
     }
+}
+
+fn animated_image(format: &str) -> InspectImageError {
+    InspectImageError::new(
+        InspectImageErrorCode::UnsupportedFormat,
+        format!("Choose a static {format} image. Animated {format} files are not supported."),
+    )
 }
 
 fn unsupported_format() -> InspectImageError {

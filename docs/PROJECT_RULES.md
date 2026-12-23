@@ -8,7 +8,9 @@ conflict with them require an explicit product and architecture decision.
 - PixChisel is a free, local-first desktop image utility for macOS and Windows.
 - The primary flow is: add images, adjust options, process, review results.
 - Images must never be uploaded to a server.
-- The app must work fully offline.
+- All image operations must work offline. Only the software updater may
+  contact GitHub Releases and its asset hosts. Update requests must never
+  include image data, file paths, or telemetry.
 - No account, authentication, backend, database, cloud storage, or analytics is
   part of the product.
 - Telemetry is off by default. Adding telemetry requires an explicit future
@@ -52,12 +54,11 @@ Paths and user input must be validated in Rust before filesystem work begins.
 
 - `package.json` is the canonical PixChisel version source.
 - Versions follow semantic versioning: `MAJOR.MINOR.PATCH`.
-- During pre-1.0 development, versions remain in `0.x.x`. Minor versions may
-  identify meaningful development milestones; patch versions identify fixes and
-  refinements.
+- Starting with 1.0.0, use a patch for compatible fixes, a minor release for
+  compatible features, and a major release for incompatible changes.
 - Version changes are intentional release preparation actions. Features and
   ordinary development builds must never bump the version automatically.
-- Generated version fields in the Tauri configuration and Cargo manifest must be
+- Version fields in the Tauri configuration, Cargo manifest, and both lockfiles must be
   synchronized from `package.json` and checked before builds.
 - Versioning scripts do not create Git tags or releases. Source-control and
   publishing actions remain explicit, separate release steps.
@@ -94,10 +95,9 @@ Paths and user input must be validated in Rust before filesystem work begins.
 
 ## Scope control
 
-The 0.5.0 release includes JPEG, PNG, and WebP output. The 0.6.0 plan adds
-BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and SVG support one format at a
-time. Only expose implemented operations for each format. JPEG XL, crop,
-watermarks, metadata inspection, presets, recursive folders, watch folders,
+The 1.0.0 scope includes JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, single-page
+TIFF, static GIF, and ICO. Static SVG supports conversion and resize to copies. Only expose implemented operations for each format. JPEG XL, crop,
+watermarks, metadata inspection, presets, watch folders,
 detail-enhancing upscaling, and comparison tools are deferred. Their future
 status is not a reason to build extension systems during V1.
 

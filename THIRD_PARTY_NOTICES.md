@@ -20,8 +20,9 @@ Key shipped components include:
 
 | Component | Locked version(s) | Role | License |
 | --- | --- | --- | --- |
-| Tauri / `@tauri-apps/api` | 2.11.5 / 2.11.1 | Desktop runtime and frontend/native bridge | MIT or Apache-2.0 |
-| Tauri dialog plugin / `@tauri-apps/plugin-dialog` | 2.7.2 | Native file and folder dialogs | MIT or Apache-2.0 |
+| Tauri / `@tauri-apps/api` | 2.13.1 / 2.13.0 | Desktop runtime and frontend/native bridge | MIT or Apache-2.0 |
+| Tauri dialog plugin / `@tauri-apps/plugin-dialog` | 2.9.0 | Native file and folder dialogs | MIT or Apache-2.0 |
+| Tauri updater plugin | 2.14.1 | Release checks and signed updates | MIT or Apache-2.0 |
 | React / React DOM / Scheduler | 19.2.8 / 19.2.8 / 0.27.0 | User interface runtime | MIT |
 | `image` / image-rs | 0.25.10 | Image decoding plus ICO, PNG, and lossless WebP encoding | MIT or Apache-2.0 |
 | `resvg` / `usvg` | 0.51.0 | Local SVG rendering and parsing | MIT or Apache-2.0 |
@@ -39,7 +40,7 @@ Key shipped components include:
 | libdeflate | Vendored by `libdeflate-sys` 1.25.2 | Statically built compression implementation used by Oxipng | MIT |
 | `libwebp-sys` | 0.9.6 | Rust FFI/build integration for libwebp | MIT |
 | libwebp | Vendored by `libwebp-sys` 0.9.6 | Statically linked WebP codec implementation | BSD 3-Clause |
-| Serde / `serde_json` | 1.0.229 / 1.0.151 | Native command serialization | MIT or Apache-2.0 |
+| Serde / `serde_json` | 1.0.230 / 1.0.157 | Native command serialization | MIT or Apache-2.0 |
 
 PixChisel also contains transitive dependencies of these components. Their
 license metadata is recorded in the JavaScript and Rust lockfiles and package

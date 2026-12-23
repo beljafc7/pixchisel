@@ -61,9 +61,10 @@ loaded queue. All workflows adapt into the same native `BatchSettings` engine.
 - Apply available orientation metadata to thumbnails, preserve transparency, and
   never crop or upscale thumbnail content.
 
-The development build accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and static SVG input. PixChisel
+PixChisel 1.0.0 accepts JPEG/JPG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, static GIF, ICO, and static SVG input. PixChisel
 checks file content before accepting an image, including files with a different
-extension.
+extension. Animated PNG and WebP are rejected during inspection and processing.
+16-bit PNG requires Create Copies because encoding can reduce channel depth.
 
 HEIC/HEIF support covers individual HEVC still photos, including tiled iPhone
 photos. AVIF support covers individual AV1 still images, including transparency.
@@ -272,7 +273,8 @@ started after cancellation becomes Cancelled.
 Copy filenames retain the source stem. JPEG normalizes to `.jpg`, PNG to `.png`,
 WebP to `.webp`, BMP to `.bmp`, HEIC/HEIF to `.heic`, AVIF to `.avif`, TIFF to `.tiff`, GIF to `.gif`, and ICO to `.ico`.
 Keep-original uses the detected source format. Create Copies
-selects the first available numbered sibling such as `photo (1).webp`. Recursive
+tries the original stem first, then a numbered sibling such as `photo (1).webp`
+if a file already exists or another worker claims the name. Recursive
 folder discovery skips PixChisel's generated `PixChisel Copies` directories so
 later imports do not pull generated outputs back into the source queue.
 
@@ -310,7 +312,15 @@ folder.
 ## Privacy and offline requirements
 
 - No image or image-derived data leaves the device.
-- No feature requires an internet connection after installation.
+- Image features work without an internet connection after installation.
+- Starting in 1.0.0, packaged builds may check GitHub Releases at launch
+  and while open, at most once per 24 hours automatically. Help → Check for
+  Updates… bypasses that limit. Background failures are silent. Manual
+  checks show the result and let the user retry.
+- A newer version offers Update and Restart or Remind Me Later. Defer
+  automatic prompts during import and processing. Disable installation while
+  work is active. Show progress and verify the signed version before installing.
+  Restart clears the queue. No images or file data are sent.
 - No account or identity is required.
 - No telemetry, analytics, crash upload, advertising, or tracking is enabled by
   default.
@@ -340,7 +350,7 @@ modified product.
 ## Deferred features
 
 JPEG XL, crop, watermark, metadata inspector, presets,
-recursive folder processing, watch folders, detail-enhancing upscaling, and image
+watch folders, detail-enhancing upscaling, and image
 comparison tools are explicitly outside V1.
 
 ## V1 success criteria

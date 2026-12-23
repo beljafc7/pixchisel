@@ -5,16 +5,14 @@ release information for PixChisel contributors.
 
 ## Project status
 
-PixChisel 0.5.0 contains the complete local import-to-output workflow:
-orientation-aware thumbnails, validated batch settings, native image
-transformation, safe output writing, bounded processing, cancellation, results,
-destination preflight, and native output-folder opening.
+PixChisel 1.0.0 is in release preparation. It processes ten input formats
+locally and offers nine raster outputs. Each package needs runtime and
+installer QA on its target platform before publication.
 
-The macOS `x86_64` application and DMG have been validated locally. Windows and
-native Apple Silicon builds require platform-specific runtime and installer QA.
-
-The 0.6.0 development build adds BMP, HEIC/HEIF, AVIF, single-page TIFF, static GIF, and ICO
-to import, conversion, compression, and resize. HEIC and AVIF exports are 8-bit.
+JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, single-page TIFF, static GIF, and ICO
+support import, conversion, compression, and resize. Animated PNG and WebP
+are rejected. 16-bit PNG requires Create Copies.
+HEIC and AVIF exports are 8-bit.
 TIFF supports 8-bit and 16-bit output with lossless Deflate compression.
 GIF supports up to 256 colors and binary transparency. Animated GIFs are rejected.
 ICO compression retains every size. Conversion to another format and resize
@@ -22,7 +20,7 @@ use the largest image. ICO exports fit within 256 × 256 pixels.
 Static SVG is an input for Convert and Resize. It renders locally via resvg
 at the requested size. Resize writes PNG copies and preserves the source SVG.
 See the
-[format roadmap](docs/ROADMAP.md#060-format-expansion).
+[format roadmap](docs/ROADMAP.md#100-format-expansion).
 
 ## Technology
 
@@ -68,7 +66,9 @@ npm test
 npm run build
 npm run version:check
 npm audit --omit=dev
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --locked
 cargo audit --file src-tauri/Cargo.lock
 ```
@@ -76,19 +76,13 @@ cargo audit --file src-tauri/Cargo.lock
 ## Versioning
 
 PixChisel uses semantic versions in `MAJOR.MINOR.PATCH` form. `package.json` is
-the canonical version source. Tauri and Cargo version fields are synchronized
-from it.
-
-Prepare an intentional pre-1.0 release with one of:
+the canonical version source. Explicit synchronization also updates
+`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and
+`src-tauri/Cargo.lock`. Use only the command for the intended increment.
 
 ```sh
 npm run release:patch
 npm run release:minor
-```
-
-The major command is reserved for the eventual 1.0 release:
-
-```sh
 npm run release:major
 ```
 
@@ -113,6 +107,8 @@ npm run licenses:generate
 ## Privacy and security architecture
 
 - Images are processed locally and never uploaded.
+- The native updater contacts GitHub Releases for a public manifest and, on
+  approval, a signed package. See [release signing](docs/RELEASING.md#software-updates).
 - The application has no account, backend, cloud storage, analytics, or
   telemetry.
 - Thumbnail sessions are cleaned automatically.

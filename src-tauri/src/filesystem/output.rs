@@ -243,17 +243,18 @@ pub fn write_transformed_image_with_progress_and_cancellation(
     if create_directory {
         create_automatic_output_directory(&directory)?;
     }
-    let destination = if let Some(destination) = destination {
-        destination
-    } else {
-        let base_destination = output_path(&request.source_path, &directory, output_format)?;
-        available_copy_path(&base_destination)?
-    };
     report(ProcessingStage::Saving);
     let mut temporary = TemporaryOutput::create(&directory)?;
     temporary.write_all(&transformed.bytes)?;
     ensure_not_cancelled(&should_cancel)?;
-    temporary.finalize(&destination, finalization)?;
+    let destination = if let Some(destination) = destination {
+        // Replacement has a fixed destination and must fail on a conflicting conversion.
+        temporary.finalize(&destination, finalization)?;
+        destination
+    } else {
+        let base = output_path(&request.source_path, &directory, output_format)?;
+        finalize_copy(&mut temporary, &base, &should_cancel)?
+    };
     if remove_source_after {
         fs::remove_file(&request.source_path).map_err(|_| {
             WriteImageError::new(
@@ -333,28 +334,34 @@ fn extension(format: OutputFormat) -> &'static str {
     }
 }
 
-fn available_copy_path(destination: &Path) -> Result<PathBuf, WriteImageError> {
-    if !destination.exists() {
-        return Ok(destination.to_path_buf());
-    }
-
+fn finalize_copy(
+    temporary: &mut TemporaryOutput,
+    destination: &Path,
+    should_cancel: &impl Fn() -> bool,
+) -> Result<PathBuf, WriteImageError> {
     let stem = destination.file_stem().ok_or_else(|| {
         WriteImageError::new(
             WriteImageErrorCode::UnsafeSourceDestination,
             "The destination filename cannot be made unique.",
         )
     })?;
-    let extension = destination.extension();
-    for number in 1..=MAX_COPY_ATTEMPTS {
+    for number in 0..=MAX_COPY_ATTEMPTS {
+        ensure_not_cancelled(should_cancel)?;
         let mut filename = OsString::from(stem);
-        filename.push(format!(" ({number})"));
-        if let Some(extension) = extension {
+        if number > 0 {
+            filename.push(format!(" ({number})"));
+        }
+        if let Some(extension) = destination.extension() {
             filename.push(".");
             filename.push(extension);
         }
         let candidate = destination.with_file_name(filename);
-        if !candidate.exists() {
-            return Ok(candidate);
+        // Concurrent workers can choose the same basename. The exclusive write
+        // decides who gets each name, including on filesystems without hard links.
+        match temporary.finalize(&candidate, ConflictPolicy::CreateCopy) {
+            Ok(()) => return Ok(candidate),
+            Err(error) if error.code == WriteImageErrorCode::DestinationConflict => continue,
+            Err(error) => return Err(error),
         }
     }
 
@@ -879,6 +886,46 @@ mod tests {
             b"keep-one"
         );
         assert_eq!(fs::read(source).unwrap(), source_before);
+    }
+
+    #[test]
+    fn concurrent_copies_with_the_same_stem_keep_both_outputs() {
+        let root = TestDirectory::new();
+        let barrier = std::sync::Barrier::new(2);
+        let sources = ["one", "two"].map(|folder| {
+            let dir = root.0.join(folder);
+            fs::create_dir(&dir).unwrap();
+            write_source(&dir, "shared.png")
+        });
+        let mut outputs = std::thread::scope(|scope| {
+            sources
+                .map(|source| {
+                    let job = request(
+                        source,
+                        root.0.clone(),
+                        OutputFormat::Jpeg,
+                        ConflictPolicy::CreateCopy,
+                    );
+                    scope.spawn(|| {
+                        let result = write_transformed_image_with_progress(job, |event| {
+                            if event.stage == ProcessingStage::Saving {
+                                barrier.wait();
+                            }
+                        })
+                        .unwrap();
+                        written_path(&result)
+                    })
+                })
+                .map(|worker| worker.join().unwrap())
+        });
+        outputs.sort();
+        assert_eq!(
+            outputs,
+            [root.0.join("shared (1).jpg"), root.0.join("shared.jpg")]
+        );
+        for path in outputs {
+            assert_eq!(image::open(path).unwrap().dimensions(), (8, 4));
+        }
     }
 
     #[test]

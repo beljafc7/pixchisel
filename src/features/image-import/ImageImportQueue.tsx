@@ -6,6 +6,7 @@ import { ImageQueueList } from "./components/ImageQueueList";
 import { formatFileSize } from "./format";
 import { TransformationOptions } from "../image-processing/TransformationOptions";
 import { validQueueSize } from "./queue";
+import { useUpdates } from "../updates/UpdateDialog";
 import { useImageImportQueue } from "./useImageImportQueue";
 import { useNativeFileDrop } from "./useNativeFileDrop";
 import { isTerminalState, type FileProcessingState } from "../image-processing/batch";
@@ -27,7 +28,8 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
     isScanning,
     importError,
   } = useImageImportQueue(workflow);
-  const isDragActive = useNativeFileDrop(importPaths, isBatchRunning);
+  const updates = useUpdates(isBatchRunning || isImporting);
+  const isDragActive = useNativeFileDrop(importPaths, isBatchRunning || updates.visible);
 
   async function selectImages() {
     if (isBatchRunning) return;
@@ -111,6 +113,7 @@ export function ImageImportQueue({ workflow, onChangeWorkflow }: { workflow: Wor
 
   return (
     <section className="import-workspace" aria-label="PixChisel workspace">
+      {updates.dialog}
       <div className="workspace-main">
         <header className="workspace-hero">
           <h1><span>{copy.headline}</span><strong>{copy.accent}</strong></h1>

@@ -115,7 +115,12 @@ pub async fn write_transformed_image(
     on_progress: Channel<ProcessingProgress>,
     cancellation_id: String,
     cancellation: State<'_, ProcessingCancellation>,
+    updates: State<'_, crate::updates::Updates>,
 ) -> Result<WriteImageResult, WriteImageError> {
+    let _processing = updates
+        .processing
+        .try_read()
+        .map_err(|_| WriteImageError::internal())?;
     let flag = cancellation.flag(&cancellation_id);
     tauri::async_runtime::spawn_blocking(move || {
         write_image_file(

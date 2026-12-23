@@ -45,7 +45,7 @@ impl ThumbnailCache {
         Self::new_in(thumbnail_root)
     }
 
-    fn new_in(root: PathBuf) -> io::Result<Self> {
+    pub(super) fn new_in(root: PathBuf) -> io::Result<Self> {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()

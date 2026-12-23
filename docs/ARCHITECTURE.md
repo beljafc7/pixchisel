@@ -31,7 +31,7 @@ The frontend must not read image bytes into JavaScript for processing. Thumbnail
 delivery should use a Tauri-safe local mechanism selected during Phase 1, with
 care taken not to retain large base64 payloads in React state.
 
-The application footer reads its version from Tauri's runtime app API. React does
+The application header reads its version from Tauri's runtime app API. React does
 not contain a hardcoded version or import package metadata into the frontend
 bundle.
 
@@ -50,12 +50,31 @@ for PNG, and optional color reduction for GIF and opaque BMP. Convert fits overs
 source dimensions. It uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
 Resize preserves raster formats and renders SVG as PNG. It uses internal quality 75 for HEIC and AVIF and 92 otherwise.
 
+## Software updates
+
+The Tauri Help menu emits `check-for-updates`. React uses the same native
+check for manual requests and automatic startup checks. An hourly local
+timer handles long-running sessions. Rust records the last automatic attempt
+in the app configuration directory and applies a 24-hour interval. A manual
+check bypasses the interval. Checks are disabled for development builds.
+
+Rust retains the update returned by the Tauri plugin. The webview receives
+only the proposed version and approves that exact version. The native layer
+restricts asset URLs to the project's versioned GitHub Releases downloads.
+The Tauri updater verifies the package and signed version against its embedded
+public key. No general webview network, installer, or restart permission is needed.
+
+The update dialog defers automatic prompts during image processing, including
+destination preflight. Native image writes share a read lock. Installation
+requires exclusive access. The macOS app restarts after successful installation.
+The Windows NSIS installer handles its own restart in passive mode.
+
 ## Version metadata
 
 `package.json` is the canonical authored version. The dependency-free
-`scripts/version.mjs` utility copies that value into `tauri.conf.json` and the
-Cargo package manifest only during an explicit version synchronization. Its
-check mode performs no writes and fails when any of the three values differ.
+`scripts/version.mjs` utility synchronizes the npm lockfile, Tauri configuration,
+Cargo package manifest, and PixChisel entry in the Cargo lockfile on explicit
+request. Check mode compares all five files without writing them.
 
 Frontend and Tauri build scripts run the check mode before compiling. They never
 silently synchronize or increment versions, so an accidental mismatch is visible
@@ -187,7 +206,10 @@ file is created.
 The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, ICO, or SVG from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
-keep-original, the detected input format becomes the encoder format. This phase
+keep-original, the detected input format becomes the encoder format, except
+that SVG resize writes a PNG copy. The PNG and WebP decoders reject animated
+inputs before a frame can be exported. The decoder channel depth flags 16-bit
+PNG for copy-only processing during inspection and again at write time. This phase
 always re-encodes. The current V1 metadata-removal policy means copying unchanged
 source bytes would not be equivalent, so Phase 2.2 deliberately has no copy fast
 path.
@@ -406,7 +428,8 @@ JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF,
 `.avif` for AVIF, `.tiff` for TIFF, `.gif` for GIF, and `.ico` for ICO. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
-a race from overwriting a newly appeared destination. If the destination
+a race from overwriting a newly appeared destination. A copy retries the next
+suffix on a name conflict and checks cancellation on every attempt. If the destination
 filesystem does not support hard links, PixChisel falls back to opening the final
 path with exclusive creation and copying the already-complete temporary file.
 The fallback never opens an existing destination, synchronizes the new file, and
