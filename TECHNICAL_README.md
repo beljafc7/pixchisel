@@ -1,137 +1,153 @@
-# PixChisel Technical Documentation
+# PixChisel 1.0.0 developer guide
 
-This document contains development, validation, architecture, versioning, and
-release information for PixChisel contributors.
+PixChisel is a Tauri 2 desktop app. React and TypeScript manage the queue and
+export settings. Rust reads, transforms, and writes images locally. The
+[README](README.md) covers installation, the three workflows, and the
+[supported formats](README.md#supported-formats).
 
-## Project status
+## Run the desktop app
 
-PixChisel 1.0.0 is in release preparation. It processes ten input formats
-locally and offers nine raster outputs. Each package needs runtime and
-installer QA on its target platform before publication.
-
-JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, single-page TIFF, static GIF, and ICO
-support import, conversion, compression, and resize. Animated PNG and WebP
-are rejected. 16-bit PNG requires Create Copies.
-HEIC and AVIF exports are 8-bit.
-TIFF supports 8-bit and 16-bit output with lossless Deflate compression.
-GIF supports up to 256 colors and binary transparency. Animated GIFs are rejected.
-ICO compression retains every size. Conversion to another format and resize
-use the largest image. ICO exports fit within 256 × 256 pixels.
-Static SVG is an input for Convert and Resize. It renders locally via resvg
-at the requested size. Resize writes PNG copies and preserves the source SVG.
-See the
-[format roadmap](docs/ROADMAP.md#100-format-expansion).
-
-## Technology
-
-- Tauri 2 and Rust for native integration and image processing
-- React and TypeScript for the interface and local state
-- Vite for frontend development and production builds
-- npm for JavaScript dependency management
-
-## Prerequisites
-
-Install the current prerequisites from the
-[Tauri setup guide](https://v2.tauri.app/start/prerequisites/) for your operating
-system, plus:
-
-- Node.js with npm
-- Rust with Cargo
-
-## Development
-
-Install dependencies and start the desktop application:
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+for your platform, stable Rust with Cargo, and Node.js with npm. The
+[Windows build](.github/workflows/windows-installer.yml) uses Node.js 22.
+Run these commands from the repository root.
 
 ```sh
-npm install
-npm run tauri dev
+npm ci
+npm run tauri -- dev
 ```
 
-Run only the browser-based interface during frontend work:
+Use `npm run dev` for a Vite preview of the interface. Use the desktop app
+to test file dialogs, native processing, and output folders. Update checks
+require a release build and, on macOS, an application bundle.
+
+## Trace an image through the app
+
+| Stage | Code | Responsibility |
+| --- | --- | --- |
+| Import | [Queue](src/features/image-import/) · [Discovery](src-tauri/src/imaging/discover.rs) · [Inspection](src-tauri/src/imaging/inspect.rs) | Find files recursively, deduplicate paths, inspect content, and report errors per file. |
+| Preview | [Thumbnails](src-tauri/src/imaging/thumbnail.rs) | Build oriented previews in the session cache. A failed preview leaves the image available for processing. |
+| Configure | [Workflow adapters](src/features/workflows/workflow.ts) · [Settings](src/features/image-processing/settings.ts) | Map Compress, Convert, and Resize to a shared `BatchSettings` request. |
+| Process | [Batch](src/features/image-processing/batch.ts) · [Commands](src-tauri/src/commands/mod.rs) · [Transforms](src-tauri/src/imaging/transform/) | Run up to two transformations concurrently, validate settings in Rust, and report progress and cancellation. |
+| Save | [Output writer](src-tauri/src/filesystem/output.rs) | Enforce copy requirements, resolve filename conflicts, and finalize completed files. |
+
+Image bytes stay in the native pipeline. The webview uses the asset protocol
+to display cached thumbnails. The [Tauri configuration](src-tauri/tauri.conf.json)
+limits access to the cache and defines the content security policy.
+There is no account service, image upload, analytics, or telemetry.
+
+### Workflow checks
+
+Use **Create Copies** with disposable inputs. The linked screenshots show
+the packaged macOS app and provide reference states for manual testing.
+
+| Workflow | Reproduce | Verify |
+| --- | --- | --- |
+| [Convert](docs/images/pixchisel-convert.jpg) | Queue one file from each of the ten input formats and select WebP. | All ten outputs open as WebP. The static SVG renders as a bitmap and the original remains intact. |
+| [Compress](docs/images/pixchisel-compress.jpg) | Select Standard for a mix of photos and optimized graphics. | Every written file is smaller. An **Already optimized** row creates no file and leaves its source intact. |
+| [Resize](docs/images/pixchisel-resize.jpg) | Fit a 1440 × 960 AVIF and a 900 × 600 SVG within 1000 × 800 px. | The AVIF becomes 1000 × 667. The SVG produces a 900 × 600 PNG without upscaling. |
+
+The [format matrix](src-tauri/src/imaging/format_matrix.rs) exercises the
+shared writer across ten inputs, nine raster targets, two compression presets
+on raster inputs, and four resize modes. See the [product specification](docs/PRODUCT_SPEC.md)
+for codec limits, copy requirements, and metadata handling.
+
+## Validate changes
 
 ```sh
-npm run dev
-```
-
-Create a production package for the current operating system:
-
-```sh
-npm run tauri build
-```
-
-## Validation
-
-```sh
+npm run version:check
 npm test
 npm run build
-npm run version:check
-npm audit --omit=dev
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo test --manifest-path src-tauri/Cargo.toml --locked
-cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --locked
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo test --manifest-path src-tauri/Cargo.toml --locked --example update_manifest
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+```
+
+To isolate a format regression, run just the matrix.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked imaging::format_matrix
+```
+
+Before packaging, review both dependency audits. The Rust audit requires
+`cargo-audit`. Install `cargo-about` once, then regenerate the two license
+inventories from the final lockfiles and review the changes.
+
+```sh
+npm audit --omit=dev
 cargo audit --file src-tauri/Cargo.lock
-```
-
-## Versioning
-
-PixChisel uses semantic versions in `MAJOR.MINOR.PATCH` form. `package.json` is
-the canonical version source. Explicit synchronization also updates
-`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and
-`src-tauri/Cargo.lock`. Use only the command for the intended increment.
-
-```sh
-npm run release:patch
-npm run release:minor
-npm run release:major
-```
-
-These commands update version metadata but deliberately create no Git tag or
-GitHub Release. Use `npm run version:check` to verify alignment or
-`npm run version:sync` after intentionally editing the canonical version.
-
-## Dependency licenses
-
-Release packages include the PixChisel license, trademark notice, third-party
-notice, generated Rust and npm dependency license inventories, and notices for
-vendored native libraries.
-
-Install `cargo-about` and regenerate the version-specific inventories before a
-release:
-
-```sh
 cargo install --locked --features cli cargo-about --version 0.9.1
 npm run licenses:generate
 ```
 
-## Privacy and security architecture
+## Version and package a build
 
-- Images are processed locally and never uploaded.
-- The native updater contacts GitHub Releases for a public manifest and, on
-  approval, a signed package. See [release signing](docs/RELEASING.md#software-updates).
-- The application has no account, backend, cloud storage, analytics, or
-  telemetry.
-- Thumbnail sessions are cleaned automatically.
-- The desktop webview uses a restrictive Content Security Policy.
-- The asset protocol is limited to the application thumbnail cache.
-- Native capabilities are restricted to required desktop operations.
+[package.json](package.json) is the source of truth for `MAJOR.MINOR.PATCH`.
+For a new version, choose **one** of `npm run release:patch`,
+`npm run release:minor`, or `npm run release:major`. These commands synchronize
+the version without tagging or publishing a release. After an intentional
+manual edit, use `npm run version:sync`.
 
-Report suspected vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/beljafc7/pixchisel/security/advisories/new).
+The [version check](scripts/version.mjs) compares the npm manifest and lockfile,
+Tauri configuration, Cargo manifest, and Cargo lockfile. It runs before
+frontend builds and Tauri commands without modifying those files.
 
-## Project documentation
+For a standalone build on the current host, run the following command.
 
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [Release guide](docs/RELEASING.md)
-- [Project rules](docs/PROJECT_RULES.md)
-- [Product specification](docs/PRODUCT_SPEC.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
-- [Rust dependency licenses](THIRD_PARTY_LICENSES.html)
-- [npm dependency licenses](THIRD_PARTY_NPM_LICENSES.html)
+```sh
+npm run tauri -- build --ci -- --locked
+```
+
+Packages appear under `src-tauri/target/release/bundle/`, or
+`src-tauri/target/<target>/release/bundle/` for an explicit Rust target.
+Use the [release guide](docs/RELEASING.md) for the architecture-specific
+commands and installer checks on each target.
+
+## Software updates
+
+The [update controller](src/features/updates/controller.ts) handles automatic
+checks and **Help → Check for Updates…**. The [native updater](src-tauri/src/updates.rs)
+records the last automatic attempt, including offline attempts, in the app
+configuration directory. Manual checks bypass the 24-hour interval.
+
+Rust fetches `latest.json` from GitHub Releases, restricts downloads to the
+project's versioned release assets, and keeps the pending update in memory.
+The UI approves a specific version. Installation requires exclusive access
+to prevent concurrent image writes. The updater verifies the signed package
+before installation. The macOS app restarts itself and the Windows installer
+handles relaunch.
+
+| Platform | First installation | Signed update |
+| --- | --- | --- |
+| macOS Intel and Apple silicon | Architecture-specific `.dmg` | Build each `.app.tar.gz` with [the updater configuration](src-tauri/tauri.updates.conf.json) and keep its adjacent `.sig`. |
+| Windows x64 | NSIS `_x64-setup.exe` | Run **Build Windows installer** manually and sign the final EXE on the release machine after any platform signing. |
+
+Keep the updater private key outside the repository and build artifacts.
+Updater signatures are independent of Apple Developer ID signing, notarization,
+and Windows code signing.
+
+Follow the [staging instructions](docs/RELEASING.md#software-updates) for
+package names and signatures. With the signed packages in place, run the
+[manifest generator](src-tauri/examples/update_manifest.rs).
+
+```sh
+npm run updates:manifest -- /path/to/staging
+```
+
+The generator verifies each included package and its signed version before
+writing `latest.json`. Check that the manifest lists `darwin-x86_64`,
+`darwin-aarch64`, and `windows-x86_64` for a three-platform release.
+The release guide also covers the separate macOS installation test in a
+temporary bundle. Verify a real upgrade and relaunch on each supported target.
+
+## Project references
+
+- [Architecture](docs/ARCHITECTURE.md) · [Project rules](docs/PROJECT_RULES.md) · [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Release guide](docs/RELEASING.md)
+- [Security policy](SECURITY.md) · [Report a vulnerability privately](https://github.com/beljafc7/pixchisel/security/advisories/new)
+- [Third-party notices](THIRD_PARTY_NOTICES.md) · [Rust licenses](THIRD_PARTY_LICENSES.html) · [npm licenses](THIRD_PARTY_NPM_LICENSES.html)
 
 ## License
 

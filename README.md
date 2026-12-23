@@ -7,66 +7,113 @@
 </p>
 
 <p align="center">
-  A free, private desktop app for working with images without uploading them.
+  A free desktop app for macOS and Windows. Work on a single image or a whole folder, even offline.
 </p>
 
 <p align="center">
   <strong><a href="https://github.com/beljafc7/pixchisel/releases">Download PixChisel</a></strong>
+  · <a href="#supported-formats">Supported formats</a>
+  · <a href="TECHNICAL_README.md">Developer guide</a>
 </p>
 
-## What's in PixChisel 1.0.0
+## PixChisel 1.0.0
 
-Version 1.0.0 is in preparation. Check the release notes for the features
-available in each published build.
+Turn iPhone photos into JPEGs, prepare WebP images for a website, or resize a
+folder of artwork in one pass. PixChisel processes everything on your computer.
+Your images stay private. No account is required.
 
-| Image format | Convert to | Compress | Resize |
-| --- | --- | --- | --- |
-| JPEG, PNG, WebP, BMP | Any of the nine raster formats | Standard or Maximum | Same format |
-| HEIC/HEIF, AVIF | Any raster format | Standard or Maximum | Same format |
-| Single-page TIFF, static GIF, ICO | Any raster format | Standard or Maximum | Same format |
-| Static SVG | Any raster format | Unsupported | PNG copy |
+This guide shows the upcoming **1.0.0** release. Check the
+[release notes](https://github.com/beljafc7/pixchisel/releases) for the features
+in the build you download.
 
-- Import individual files or entire folders, including subfolders.
-- Choose width, height, percentage, or a bounding box when resizing.
-- Keep originals with Create Copies. Replace Originals is available for eligible files.
-- Compress saves a file only when the result is smaller. Processing stays on your computer.
+![PixChisel 1.0.0 on macOS with all ten input formats queued for conversion to WebP using Create Copies](docs/images/pixchisel-convert.jpg)
 
-PixChisel processes still images. HEIC and AVIF exports use 8 bits per channel.
-GIF supports up to 256 colors. ICO output fits within 256 × 256 pixels.
-Compress keeps all icon sizes. Resize uses the largest icon.
-See the [format details](docs/PRODUCT_SPEC.md) for limitations.
+## Install PixChisel
 
-## See PixChisel in action
+Choose the file for your computer under **Assets** on
+[GitHub Releases](https://github.com/beljafc7/pixchisel/releases).
 
-![PixChisel compressing a local image batch](docs/images/pixchisel-compress.png)
+| Computer | Filename ending | Installation |
+| --- | --- | --- |
+| Mac with Apple silicon | `_aarch64.dmg` | Open the disk image and drag PixChisel to Applications. |
+| Mac with Intel | `_x64.dmg` | Open the disk image and drag PixChisel to Applications. |
+| Windows 10 or 11 on x64 | `_x64-setup.exe` | Run the installer and follow the prompts. |
+
+If you're upgrading from a version before 1.0.0, install 1.0.0 manually once
+it's available. Check the release notes for code signing and notarization
+details. Some builds may trigger Gatekeeper or SmartScreen warnings.
+
+## Convert a folder to WebP
+
+1. Choose **Convert**. Drag in files or use **Select Folder** to include subfolders.
+2. Select **WebP** under **Format**. The same setting applies to every image in the queue.
+3. Leave **Create Copies** selected. If the files come from different folders, choose one destination.
+4. Click **Chisel** to start. The button shows the batch size, such as **Chisel 10 Images**.
+
+For files from one folder, PixChisel puts copies in a **PixChisel Copies**
+subfolder by default. It adds a number if a filename is already taken.
+**Replace Originals** cannot be undone. Some files require copies to protect
+the source, including SVGs and 16-bit PNGs.
+
+## Compress images
+
+Choose **Standard** to prioritize quality or **Maximum** to try for a smaller
+file. Maximum can reduce colors in PNG, GIF, and opaque BMP images. Both
+preserve the format and pixel dimensions.
+
+PixChisel saves a compressed image only if it's smaller. In this example,
+three files saved **196.1 KB** in total. The PNG and TIFF were marked
+**Already optimized**, so PixChisel skipped them without writing extra copies.
+
+![Standard compression results with three smaller copies and two already optimized files](docs/images/pixchisel-compress.jpg)
+
+## Resize images
+
+Choose **Width**, **Height**, or **Percentage** to set a target size while
+keeping the original proportions. Use **Fit within** to set maximum dimensions
+without enlarging smaller images.
+
+With the **1000 × 800 px** limit below, the 1440 × 960 AVIF becomes
+1000 × 667. The 900 × 600 SVG becomes a PNG at its original size.
+Both Convert and Resize can produce larger files.
+
+![Resize set to Fit within 1000 by 800 pixels with five files and the SVG to PNG copy notice](docs/images/pixchisel-resize.jpg)
+
+## Supported formats
+
+**Convert** accepts all ten formats below. Choose any of the first nine as
+the output for the entire batch. **Compress** and **Resize** keep the original
+format for raster images.
+
+| Format | What to expect |
+| --- | --- |
+| JPEG / JPG | Transparent areas become white when converting to JPEG. |
+| PNG | Standard compression is lossless. Use copies for 16-bit inputs. |
+| WebP | Still images can include transparency. |
+| BMP | Transparent images use 32-bit BMP. |
+| HEIC / HEIF | Single HEVC photos, including iPhone photos. Exports use 8-bit HEIC. |
+| AVIF | Single images with optional transparency. Output is 8-bit per channel. |
+| TIFF / TIF | One page with lossless compression. Layers and color profiles are discarded. |
+| GIF | One frame, up to 256 colors, and fully transparent or opaque pixels. |
+| ICO | Compression keeps every icon size. Resize uses the largest entry. Icons fit within 256 × 256 px. |
+| SVG (input only) | Convert static artwork to any raster format or resize it to a PNG copy. SVG compression is unavailable. |
+
+Animated GIF, PNG, and WebP files are unsupported. Keep the originals if
+metadata, HDR, or color profiles matter. See the
+[format limits](docs/PRODUCT_SPEC.md#input-and-file-list) for details.
 
 ## Software updates
 
 Starting with 1.0.0, PixChisel checks GitHub Releases automatically at most
 once every 24 hours. Use **Help → Check for Updates…** to check at any time.
-Choose **Update and Restart** to download, verify, and install the new version.
-**Remind Me Later** leaves the current version in place.
+Update checks require internet access and send no images, filenames, or image
+metadata.
 
-Checking for updates needs internet access. Image processing works offline.
-Update requests contain no images, filenames, or image metadata. Restarting
-clears the queue. Finish any work you want to keep before updating.
+When an update is available, choose **Update and Restart** to download,
+verify, and install it. Restarting clears the queue. Choose **Remind Me Later**
+if you still have work in progress.
 
-Install 1.0.0 manually if you have an earlier version. On macOS, move
-PixChisel to Applications before using the updater.
+## Project
 
-## Download
-
-Choose a package from [GitHub Releases](https://github.com/beljafc7/pixchisel/releases)
-that matches your computer.
-
-| System | Filename ending |
-| --- | --- |
-| macOS on Apple Silicon | `_aarch64.dmg` |
-| macOS on Intel | `_x64.dmg` |
-| Windows 10/11 on x64 | `_x64-setup.exe` |
-
-Check the release notes for signing and notarization status. Preview builds
-may trigger warnings from macOS Gatekeeper or Windows SmartScreen.
-
-Developer and contributor information is available in the
-[Technical README](TECHNICAL_README.md).
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
+[Security](SECURITY.md) · [GPL v3.0 only](LICENSE) · [Trademarks](TRADEMARKS.md)
