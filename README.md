@@ -39,10 +39,13 @@ Choose the file for your computer under **Assets** on
 | Mac with Intel | `_x64.dmg` | Open the disk image and drag PixChisel to Applications. |
 | Windows 10 or 11 on x64 | `_x64-setup.exe` | Run the installer and follow the prompts. |
 
-If you're upgrading from a version before 1.0.0, install 1.0.0 manually.
-The 1.0.0 macOS builds lack Developer ID signing and notarization. The
-Windows installer lacks Authenticode signing. Gatekeeper or SmartScreen
-may display a warning. PixChisel verifies signed in-app updates separately.
+Versions before 1.0.0 require a manual upgrade. The 1.0.0 macOS builds lack
+Developer ID signing and notarization. On Apple silicon, macOS may report
+PixChisel 1.0.0 as damaged. If that happens, cancel installation and keep
+your working copy until a verified build is available.
+
+The 1.0.0 Windows installer lacks Authenticode signing and may trigger a
+SmartScreen warning. PixChisel verifies signed in-app updates separately.
 
 ## Convert a folder to WebP
 

@@ -1,6 +1,6 @@
 [package]
 name = "pixchisel"
-version = "1.0.0"
+version = "1.0.1"
 description = "A privacy-first local image conversion and optimization utility"
 license = "GPL-3.0-only"
 authors = ["Johny Fandino"]
