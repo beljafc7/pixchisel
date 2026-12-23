@@ -2,7 +2,7 @@
 
 All notable changes to PixChisel are documented in this file.
 
-## 1.0.0 — Unreleased
+## [1.0.0] - 2026-12-23
 
 ### Added
 
@@ -54,4 +54,5 @@ All notable changes to PixChisel are documented in this file.
 - Added a restrictive desktop Content Security Policy.
 - Restricted the asset protocol to the application thumbnail cache.
 
-[0.5.0]: https://github.com/beljafc7/pixchisel/releases/tag/v0.5.0
+[1.0.0]: https://github.com/beljafc7/pixchisel/releases/tag/v1.0.0
+[0.5.0]: https://github.com/beljafc7/pixchisel/releases/tag/V0.5.0

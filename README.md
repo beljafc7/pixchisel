@@ -22,9 +22,9 @@ Turn iPhone photos into JPEGs, prepare WebP images for a website, or resize a
 folder of artwork in one pass. PixChisel processes everything on your computer.
 Your images stay private. No account is required.
 
-This guide shows the upcoming **1.0.0** release. Check the
-[release notes](https://github.com/beljafc7/pixchisel/releases) for the features
-in the build you download.
+Version 1.0.0 adds seven input formats and in-app updates.
+See the [release notes](https://github.com/beljafc7/pixchisel/releases/tag/v1.0.0)
+for the full list of changes.
 
 ![PixChisel 1.0.0 on macOS with all ten input formats queued for conversion to WebP using Create Copies](docs/images/pixchisel-convert.jpg)
 
@@ -39,9 +39,10 @@ Choose the file for your computer under **Assets** on
 | Mac with Intel | `_x64.dmg` | Open the disk image and drag PixChisel to Applications. |
 | Windows 10 or 11 on x64 | `_x64-setup.exe` | Run the installer and follow the prompts. |
 
-If you're upgrading from a version before 1.0.0, install 1.0.0 manually once
-it's available. Check the release notes for code signing and notarization
-details. Some builds may trigger Gatekeeper or SmartScreen warnings.
+If you're upgrading from a version before 1.0.0, install 1.0.0 manually.
+The 1.0.0 macOS builds lack Developer ID signing and notarization. The
+Windows installer lacks Authenticode signing. Gatekeeper or SmartScreen
+may display a warning. PixChisel verifies signed in-app updates separately.
 
 ## Convert a folder to WebP
 
