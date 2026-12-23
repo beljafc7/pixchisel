@@ -31,7 +31,7 @@ The frontend must not read image bytes into JavaScript for processing. Thumbnail
 delivery should use a Tauri-safe local mechanism selected during Phase 1, with
 care taken not to retain large base64 payloads in React state.
 
-The application footer reads its version from Tauri's runtime app API. React does
+The application header reads its version from Tauri's runtime app API. React does
 not contain a hardcoded version or import package metadata into the frontend
 bundle.
 
@@ -43,18 +43,38 @@ produce the existing native `BatchSettings`, so decoding, transformation,
 encoding, safe writing, cancellation, and results remain one shared engine.
 
 Compress preserves format and offers two explicit tradeoffs. Standard uses
-JPEG/WebP quality 82 and lossless PNG optimization. Maximum uses JPEG/WebP
-quality 45 and RGBA-aware palette quantization for PNG. Convert targets a
-selected format with resize disabled: JPEG and PNG use the existing internal
-value 92, while WebP uses the corpus-selected value 75. Resize preserves format
-at internal quality 92.
+JPEG/WebP quality 82, HEIC/AVIF quality 60, lossless PNG, BMP, TIFF, and ICO optimization,
+and GIF palette compaction.
+Maximum uses quality 45 for JPEG, WebP, HEIC, and AVIF, RGBA-aware palette quantization
+for PNG, and optional color reduction for GIF and opaque BMP. Convert fits oversized ICO outputs to 256 × 256 pixels and otherwise keeps
+source dimensions. It uses internal quality 75 for WebP, HEIC, and AVIF and 92 for the other formats.
+Resize preserves raster formats and renders SVG as PNG. It uses internal quality 75 for HEIC and AVIF and 92 otherwise.
+
+## Software updates
+
+The Tauri Help menu emits `check-for-updates`. React uses the same native
+check for manual requests and automatic startup checks. An hourly local
+timer handles long-running sessions. Rust records the last automatic attempt
+in the app configuration directory and applies a 24-hour interval. A manual
+check bypasses the interval. Checks are disabled for development builds.
+
+Rust retains the update returned by the Tauri plugin. The webview receives
+only the proposed version and approves that exact version. The native layer
+restricts asset URLs to the project's versioned GitHub Releases downloads.
+The Tauri updater verifies the package and signed version against its embedded
+public key. No general webview network, installer, or restart permission is needed.
+
+The update dialog defers automatic prompts during image processing, including
+destination preflight. Native image writes share a read lock. Installation
+requires exclusive access. The macOS app restarts after successful installation.
+The Windows NSIS installer handles its own restart in passive mode.
 
 ## Version metadata
 
 `package.json` is the canonical authored version. The dependency-free
-`scripts/version.mjs` utility copies that value into `tauri.conf.json` and the
-Cargo package manifest only during an explicit version synchronization. Its
-check mode performs no writes and fails when any of the three values differ.
+`scripts/version.mjs` utility synchronizes the npm lockfile, Tauri configuration,
+Cargo package manifest, and PixChisel entry in the Cargo lockfile on explicit
+request. Check mode compares all five files without writing them.
 
 Frontend and Tauri build scripts run the check mode before compiling. They never
 silently synchronize or increment versions, so an accidental mismatch is visible
@@ -91,8 +111,8 @@ remain colocated rather than being split into global folders by file type.
 
 React sends selected or dropped paths to the narrow `discover_images` command.
 Rust keeps explicit files in input order and recursively expands directories on
-the blocking task pool. Folder candidates use case-insensitive JPEG, PNG, and
-WebP extensions as an initial filter, are sorted by full path, and then enter the
+the blocking task pool. Folder candidates use case-insensitive JPEG, PNG,
+WebP, BMP, HEIC, HEIF, AVIF, TIF, TIFF, GIF, ICO, and SVG extensions as an initial filter, are sorted by full path, and then enter the
 existing content-based inspector.
 
 Traversal skips symbolic links to prevent cycles and ignores dot-hidden entries.
@@ -183,10 +203,13 @@ resize fields before opening or decoding a source. Encoded bytes remain in the
 native `EncodedTransformation`; no Tauri command returns them and no destination
 file is created.
 
-The single-image pipeline detects JPEG, PNG, or WebP from content, obtains the
+The single-image pipeline detects JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, TIFF, GIF, ICO, or SVG from content, obtains the
 decoder orientation, decodes, applies orientation, calculates the resize target,
 resamples only when needed, and encodes to the selected format. For
-keep-original, the detected input format becomes the encoder format. This phase
+keep-original, the detected input format becomes the encoder format, except
+that SVG resize writes a PNG copy. The PNG and WebP decoders reject animated
+inputs before a frame can be exported. The decoder channel depth flags 16-bit
+PNG for copy-only processing during inspection and again at write time. This phase
 always re-encodes. The current V1 metadata-removal policy means copying unchanged
 source bytes would not be equivalent, so Phase 2.2 deliberately has no copy fast
 path.
@@ -210,6 +233,85 @@ runs the same bounded Oxipng preset 2. Maximum therefore preserves dimensions
 and transparency support but may alter colors and alpha levels. Source metadata
 is omitted by the decode-to-pixels pipeline. Lossy WebP uses the quality-aware
 `webp` wrapper around statically built libwebp.
+
+HEIC and AVIF share a bounded container reader for inspection, thumbnails,
+and transformations. It checks the major and compatible brands, rejecting
+sequences and movies before decoding. Each codec validates its primary image
+and rejects collections. AVIF requires an AV1 item or a grid of AV1 tiles.
+The compressed input limit is 128 MiB. Input and output images are limited to
+64 million pixels and 32,768 pixels per axis. The decoder applies HEIF transforms.
+EXIF orientation is a fallback when rotation and mirroring are absent.
+
+HEIC and AVIF processing uses 8-bit RGBA. Inspection flags higher bit depths, PQ or HLG
+transfer characteristics, tone maps, and auxiliary images other than alpha.
+The UI requires Create Copies for flagged batches. Before replacing any original,
+Rust independently checks the source it will decode. The writer uses the
+transformation result to resolve copy extensions without rereading the container.
+
+TIFF uses the `tiff` crate to check image directories before the `image`
+decoder reads pixels from the same file handle. Additional pages and SubIFDs
+are rejected during inspection and before writing. Orientation is applied once
+and quarter-turns swap the axes of the exact rational print densities. The
+TIFF encoder retains these densities during TIFF-to-TIFF processing.
+16-bit images, CMYK, associated or unspecified extra samples, embedded
+profiles, and Photoshop layer data trigger copy protection.
+
+TIFF exports use Deflate with horizontal prediction at the Balanced level.
+Maximum also tries Best with and without horizontal prediction, checks
+cancellation between candidates, and selects the shortest encoding.
+The writer retains its final size check. RGBA output declares straight alpha.
+
+The `gif` decoder validates the logical canvas and reads one indexed frame,
+including interlacing and local palettes. It checks for another frame before
+accepting the image, regardless of loop settings or delays. Inspection keeps
+indices until thumbnails or transformations need RGBA pixels. Those paths
+place offset frames on the logical canvas. GIF input and output have a
+64-million-pixel limit and a 32,768-pixel limit per side.
+
+The GIF encoder maps alpha below 128 to one transparent palette entry. It
+tries exact indexing first and uses NeuQuant for more than 256 colors.
+Transparent pixels stay out of the quantizer. Maximum also tries 128 entries
+and keeps the smaller file. Conversion and resize use the full palette.
+
+SVG is an input-only format. Rust uses separate source and destination types
+so the writer can report SVG input without allowing SVG as an encoder. The
+frontend uses the same distinction in the picker, output selector, and result
+parser. Compress excludes SVG before scheduling work. Rust also rejects a
+request for original-format SVG compression and all replacement attempts.
+
+The reader recognizes UTF-8 XML with an optional BOM, checks the SVG root,
+and parses with DTDs disabled. It caps input at 8 MiB and 100,000 XML nodes
+and configures a maximum parser depth of 128. The resvg build supports local
+system fonts. Both image resolvers are disabled. The source markup stays out
+of the webview. The thumbnail cache receives only PNGs.
+
+Intrinsic dimensions come from the usvg tree at 96 dpi. The renderer draws
+directly into the preview or output canvas, including ICO fitting and PNG
+resize. Each canvas is limited to 16,384 pixels per side and 16,777,216
+pixels overall. The encoder receives straight RGBA after demultiplication.
+
+ICO inspection validates the directory and decodes each bounded entry.
+The reader caps files and cumulative payloads at 32 MiB, rejects more than
+64 entries, and checks each decoded dimension against the directory. A zero
+dimension byte represents 256 pixels. Static PNG entries support up to 8 bits
+per channel. The ICO decoder handles bitmap entries and their AND masks.
+The largest pixel area determines the primary image, with declared depth as
+a tiebreaker. Thumbnails, conversions to other formats, and resize use this image.
+
+ICO compression and ICO-to-ICO conversion retain all entries in directory
+order. Each entry uses a 32-bit RGBA PNG. Oxipng preset 2 runs with color
+and bit-depth reductions disabled. Maximum also tries preset 4 and keeps the
+smaller result per entry. The writer checks the size of the complete file.
+Conversions fit larger images proportionally within 256 × 256 pixels. Explicit
+resize targets above that limit fail before allocating the resized image.
+The interface and native writer require copies for multi-entry ICO sources
+and conversions that would reduce the original resolution.
+
+BMP output uses the image crate's RGB24 and RGBA32 encoders. For opaque
+Compress inputs, the encoder compares the cost of the palette against row
+savings after four-byte alignment. Standard indexes exact RGB values.
+Maximum reuses the PNG NeuQuant pass when more than 256 colors are present.
+The writer checks the actual candidate length against the original before saving.
 
 The earlier lossless-only PNG implementation mapped Standard, Strong, and
 Maximum to Oxipng presets 2, 4, and 6. Real 3K–6K images showed that Strong took
@@ -269,8 +371,8 @@ orientation changes and format conversion is not uniform. PNG textual chunks
 are also not retained by the current decode-to-pixels path. Phase 2.1 therefore
 copies no source EXIF, ICC, XMP, or PNG textual metadata.
 
-Resize is the narrow exception for physical resolution. Before pixel decoding,
-the native pipeline reads JPEG JFIF density or the PNG `pHYs` chunk and passes
+TIFF retains print density as described above. For Resize, before pixel decoding,
+the native pipeline reads JPEG density, PNG `pHYs`, or BMP pixels per meter and passes
 only that value to the matching encoder. This keeps a 300 DPI source at 300 DPI
 after resizing without retaining descriptive, location, camera, or timestamp
 metadata. WebP has no native physical-resolution field outside metadata
@@ -300,7 +402,7 @@ For Compress only, the writer compares encoded candidate length with the source
 length before emitting the Saving stage or touching the destination. A candidate
 that is equal or larger returns the typed `notSmaller` result. React renders it
 as Already Optimized and excludes it from written-byte savings totals. This
-applies uniformly to JPEG, PNG, and WebP; Convert and Resize remain allowed to
+applies uniformly to JPEG, PNG, WebP, BMP, HEIC, AVIF, TIFF, GIF, and ICO. Convert and Resize may
 grow.
 
 Create Copies resolves automatically to one `PixChisel Copies` subfolder when
@@ -322,11 +424,12 @@ directory and invokes Finder on macOS or Explorer on Windows; React cannot pass
 an executable, arguments, or arbitrary shell command.
 
 Output names retain the source stem and replace only the extension: `.jpg` for
-JPEG, `.png` for PNG, and `.webp` for WebP. Keep-original resolves the format from
-file content and uses the normalized extension. Create-copy checks deterministic
+JPEG, `.png` for PNG, `.webp` for WebP, `.bmp` for BMP, `.heic` for HEIC/HEIF,
+`.avif` for AVIF, `.tiff` for TIFF, `.gif` for GIF, and `.ico` for ICO. Keep-original resolves the format from file content and uses the normalized extension. Create-copy checks deterministic
 `name (1).ext`, `name (2).ext` candidates up to 10,000. Final creation uses an
 exclusive same-filesystem hard link from the complete temporary file, preventing
-a race from overwriting a newly appeared destination. If the destination
+a race from overwriting a newly appeared destination. A copy retries the next
+suffix on a name conflict and checks cancellation on every attempt. If the destination
 filesystem does not support hard links, PixChisel falls back to opening the final
 path with exclusive creation and copying the already-complete temporary file.
 The fallback never opens an existing destination, synchronizes the new file, and
@@ -457,8 +560,18 @@ avoid overwhelming the UI while remaining responsive.
 
 ## Dependency policy
 
+`heic-rs` provides local HEVC still image decoding and encoding in Rust.
+Only its `std` feature is enabled. The existing worker pool controls concurrency
+and checks for cancellation between codec calls.
+
+AVIF uses `heifer-isobmff` for container properties and `heifer` with the
+`avif-encoder` feature for sRGB decoding and AV1 encoding. The encoder uses
+the Fast preset. Each codec call uses one thread within the existing worker
+pool. This feature also pulls in Heifer's HEVC dependencies. HEIC processing
+continues to use `heic-rs`.
+
 PixChisel uses the pure-Rust `image` crate with default features disabled and only
-the `jpeg`, `png`, and `webp` features enabled. It provides content-based format
+the `jpeg`, `png`, `webp`, `bmp`, `tiff`, and `ico` features enabled. It provides content-based format
 detection and header-level dimension inspection without decoding the full pixel
 buffer. It is mature, actively maintained, dual-licensed under MIT or Apache-2.0,
 and introduces no native system library requirement on macOS or Windows.
@@ -497,8 +610,8 @@ executable or shared-library requirement. This adds native C compilation to the
 PNG path's build graph; PixChisel already requires a native toolchain for the
 statically built WebP codec.
 
-Restricting features avoids the wider default format set, Rayon, AVIF tooling,
-and unnecessary binary/dependency cost. The crate can expose some orientation,
+Restricting `image` features avoids the wider default format set, Rayon, and
+a second AVIF implementation. The crate can expose some orientation,
 EXIF, XMP, and ICC data depending on the decoder, but preservation and removal
 behavior must be evaluated explicitly before metadata controls are built. No
 secondary metadata library is required for thumbnail orientation.

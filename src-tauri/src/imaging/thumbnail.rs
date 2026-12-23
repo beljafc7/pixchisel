@@ -1,14 +1,13 @@
 use std::{
     collections::HashMap,
-    fs,
-    io::{self, BufReader},
+    fs, io,
     path::{Path, PathBuf},
     sync::{atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering, Arc, Mutex},
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageFormat};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
@@ -46,7 +45,7 @@ impl ThumbnailCache {
         Self::new_in(thumbnail_root)
     }
 
-    fn new_in(root: PathBuf) -> io::Result<Self> {
+    pub(super) fn new_in(root: PathBuf) -> io::Result<Self> {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -278,20 +277,12 @@ fn generate_thumbnail(
     }
 
     let file = fs::File::open(source).map_err(map_read_error)?;
-    let reader = ImageReader::new(BufReader::new(file))
-        .with_guessed_format()
-        .map_err(map_read_error)?;
-    match reader.format() {
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP) => {}
-        _ => return Err(decode_error()),
+    let input = super::inspect::ImageSource::read(file).map_err(|_| decode_error())?;
+    let thumbnail = match input {
+        super::inspect::ImageSource::Svg(drawing) => drawing.thumbnail(THUMBNAIL_BOUND),
+        raster => raster.decode().map(|image| make_thumbnail(&image)),
     }
-
-    let mut decoder = reader.into_decoder().map_err(|_| decode_error())?;
-    let orientation = decoder.orientation().map_err(|_| decode_error())?;
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| decode_error())?;
-    image.apply_orientation(orientation);
-
-    let thumbnail = make_thumbnail(&image);
+    .map_err(|_| decode_error())?;
     let destination = cache.destination();
     thumbnail
         .save_with_format(&destination, ImageFormat::Png)
@@ -454,6 +445,8 @@ mod tests {
         let first = root.join("first.png");
         let broken = root.join("broken.png");
         let third = root.join("third.webp");
+        let fourth = root.join("fourth.bmp");
+        DynamicImage::new_rgb8(400, 200).save(&fourth).unwrap();
         DynamicImage::new_rgb8(20, 10)
             .save(&first)
             .expect("write first fixture");
@@ -463,7 +456,7 @@ mod tests {
             .expect("write third fixture");
 
         let results = generate_thumbnail_files(
-            vec![first.clone(), broken.clone(), third.clone()],
+            vec![first.clone(), broken.clone(), third.clone(), fourth],
             cache.clone(),
         );
 
@@ -476,6 +469,144 @@ mod tests {
         assert!(
             matches!(&results[2], ThumbnailResult::Ready { path, .. } if path == third.to_str().unwrap())
         );
+        assert!(matches!(
+            &results[3],
+            ThumbnailResult::Ready {
+                width: 128,
+                height: 64,
+                ..
+            }
+        ));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn heif_thumbnail_uses_the_same_decoder_as_conversion() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("phone.HEIF");
+        let pixels = DynamicImage::new_rgb8(320, 160);
+        fs::write(&source, crate::imaging::heic::encode(&pixels, 75).unwrap()).unwrap();
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a HEIF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (128, 64));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn svg_thumbnails_are_transparent_pngs_rendered_at_preview_size() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("art.SVG");
+        fs::write(
+            &path,
+            "<svg viewBox='0 0 2400 1200'><rect width='1200' height='1200' fill='lime'/></svg>",
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![path], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected an SVG thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().into_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(3, 3).0, [0, 255, 0, 255]);
+        assert_eq!(thumb.get_pixel(120, 3)[3], 0);
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ico_thumbnail_uses_the_largest_entry_with_transparency() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("site.ICO");
+        let images = [
+            DynamicImage::new_rgb8(16, 16),
+            DynamicImage::new_rgba8(256, 128),
+        ];
+        fs::write(
+            &path,
+            crate::imaging::ico::encode(&images, false, &|| false).unwrap(),
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![path], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected an ICO thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().to_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(0, 0)[3], 0);
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn gif_thumbnail_preserves_aspect_and_alpha() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("drawing.GIF");
+        let pixels = DynamicImage::new_rgba8(320, 160);
+        fs::write(
+            &source,
+            crate::imaging::static_gif::encode(&pixels, false, &|| false).unwrap(),
+        )
+        .unwrap();
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a GIF thumbnail");
+        };
+        let thumb = image::open(thumbnail_path).unwrap().to_rgba8();
+        assert_eq!(thumb.dimensions(), (128, 64));
+        assert_eq!(thumb.get_pixel(0, 0)[3], 0);
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn tif_thumbnail_uses_display_dimensions_after_rotation() {
+        use ::tiff::{
+            encoder::{colortype, TiffEncoder},
+            tags::Tag,
+        };
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("scan.TIF");
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut encoder = TiffEncoder::new(&mut bytes).unwrap();
+        let mut page = encoder.new_image::<colortype::RGB8>(160, 80).unwrap();
+        page.encoder().write_tag(Tag::Orientation, 6u16).unwrap();
+        page.write_data(&[110; 160 * 80 * 3]).unwrap();
+        fs::write(&source, bytes.into_inner()).unwrap();
+        let image = crate::imaging::inspect::inspect_image_file(&source).unwrap();
+        assert_eq!((image.width, image.height), (80, 160));
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a rotated TIFF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (64, 128));
+        drop(cache);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn avif_thumbnail_and_inspection_apply_rotation_once() {
+        let (root, cache) = test_cache();
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("portrait.AVIF");
+        let bytes = crate::imaging::avif::encode(&DynamicImage::new_rgb8(160, 80), 75).unwrap();
+        let rotation = heifer::MetadataPatch::new().with_rotation(heifer::TransformAction::Set(1));
+        fs::write(&source, heifer::remux_metadata(&bytes, &rotation).unwrap()).unwrap();
+        let image = crate::imaging::inspect::inspect_image_file(&source).unwrap();
+        assert_eq!((image.width, image.height), (80, 160));
+        let results = generate_thumbnail_files(vec![source], cache.clone());
+        let ThumbnailResult::Ready { thumbnail_path, .. } = &results[0] else {
+            panic!("expected a rotated AVIF thumbnail");
+        };
+        assert_eq!(image::open(thumbnail_path).unwrap().dimensions(), (64, 128));
         drop(cache);
         let _ = fs::remove_dir_all(root);
     }

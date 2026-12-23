@@ -1,6 +1,15 @@
+mod avif;
 mod discover;
+#[cfg(test)]
+mod format_matrix;
+mod heic;
+mod heif;
+mod ico;
 mod inspect;
+mod static_gif;
+mod svg;
 mod thumbnail;
+mod tiff;
 pub mod transform;
 
 pub use discover::{discover_image_paths, DiscoverImagesError};

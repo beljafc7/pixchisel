@@ -10,6 +10,12 @@ pub enum OutputFormat {
     Jpeg,
     Png,
     Webp,
+    Bmp,
+    Heic,
+    Avif,
+    Tiff,
+    Gif,
+    Ico,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -61,7 +67,10 @@ impl BatchSettings {
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
         let mut errors = Vec::new();
 
-        if matches!(self.output_format, OutputFormat::Jpeg | OutputFormat::Webp) {
+        if matches!(
+            self.output_format,
+            OutputFormat::Jpeg | OutputFormat::Webp | OutputFormat::Heic | OutputFormat::Avif
+        ) {
             validate_range(&mut errors, "quality", self.quality, 1, 100);
         }
 
@@ -162,6 +171,26 @@ mod tests {
     #[test]
     fn every_enum_value_uses_the_typescript_spelling() {
         assert_eq!(
+            serde_json::to_value(OutputFormat::Ico).unwrap(),
+            json!("ico")
+        );
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Gif).unwrap(),
+            json!("gif")
+        );
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Tiff).unwrap(),
+            json!("tiff")
+        );
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Avif).unwrap(),
+            json!("avif")
+        );
+        assert_eq!(
+            serde_json::to_value(OutputFormat::Heic).unwrap(),
+            json!("heic")
+        );
+        assert_eq!(
             serde_json::to_value(OutputFormat::Webp).unwrap(),
             json!("webp")
         );
@@ -183,6 +212,8 @@ mod tests {
         settings.resize.width = 0;
         assert!(settings.validate().is_ok());
 
+        settings.output_format = OutputFormat::Avif;
+        assert_eq!(settings.validate().unwrap_err()[0].field, "quality");
         settings.output_format = OutputFormat::Jpeg;
         settings.resize.mode = ResizeMode::Width;
         let errors = settings.validate().unwrap_err();
@@ -210,7 +241,7 @@ mod tests {
     #[test]
     fn malformed_or_unknown_contract_values_fail_cleanly() {
         let mut json = compatible_json();
-        json["outputFormat"] = json!("gif");
+        json["outputFormat"] = json!("unknown");
         assert!(serde_json::from_value::<BatchSettings>(json).is_err());
 
         let mut json = compatible_json();

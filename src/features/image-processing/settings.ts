@@ -1,7 +1,9 @@
+import type { RasterFormat } from "../../types/image";
+
 export const MAX_DIMENSION = 32_768;
 export const MAX_PERCENTAGE = 1_000;
 
-export type OutputFormat = "original" | "jpeg" | "png" | "webp";
+export type OutputFormat = "original" | RasterFormat;
 export type ResizeMode = "none" | "width" | "height" | "fit" | "percentage";
 
 export interface BatchSettings {
@@ -67,7 +69,7 @@ export function batchSettingsReducer(
 }
 
 export function isQualityApplicable(format: OutputFormat): boolean {
-  return format === "jpeg" || format === "webp";
+  return format === "jpeg" || format === "webp" || format === "heic" || format === "avif";
 }
 
 export function serializeBatchSettings(settings: BatchSettings): BatchSettings {

@@ -88,7 +88,19 @@ fn has_supported_extension(path: &Path) -> bool {
         .is_some_and(|extension| {
             matches!(
                 extension.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "webp"
+                "jpg"
+                    | "jpeg"
+                    | "png"
+                    | "webp"
+                    | "bmp"
+                    | "heic"
+                    | "heif"
+                    | "avif"
+                    | "tif"
+                    | "tiff"
+                    | "gif"
+                    | "ico"
+                    | "svg"
             )
         })
 }
@@ -138,6 +150,15 @@ mod tests {
         let jpg = directory.file("photo.jpg");
         let png = directory.file("nested/logo.PNG");
         let webp = directory.file("nested/deeper/image.WEBP");
+        let bmp = directory.file("nested/map.BmP");
+        let avif = directory.file("art.AvIf");
+        let gif = directory.file("drawing.GiF");
+        let ico = directory.file("icon.IcO");
+        let svg = directory.file("vector.SvG");
+        let tif = directory.file("scan.TIF");
+        let tiff = directory.file("scan.TiFf");
+        let heic = directory.file("phone.HEIC");
+        let heif = directory.file("phone.HeIf");
         directory.file("notes.txt");
         directory.file("document.pdf");
         directory.file(".hidden.jpg");
@@ -145,7 +166,10 @@ mod tests {
         directory.file("PixChisel Copies/generated.png");
 
         let result = discover_image_paths(vec![directory.0.clone()]).unwrap();
-        assert_eq!(result, vec![webp, png, jpg]);
+        assert_eq!(
+            result,
+            vec![avif, gif, ico, webp, png, bmp, heic, heif, jpg, tif, tiff, svg]
+        );
     }
 
     #[test]

@@ -39,7 +39,7 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
       - name: Build Windows installer
-        run: npm run tauri -- build --bundles nsis --ci
+        run: npm run tauri -- build --bundles nsis --ci -- --locked
 
       - name: Read application version
         id: app-version

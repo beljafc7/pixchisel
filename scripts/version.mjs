@@ -10,6 +10,8 @@ if (command !== "sync" && command !== "check") {
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = path.join(projectRoot, "package.json");
+const packageLockPath = path.join(projectRoot, "package-lock.json");
+const cargoLockPath = path.join(projectRoot, "src-tauri", "Cargo.lock");
 const tauriConfigPath = path.join(projectRoot, "src-tauri", "tauri.conf.json");
 const cargoManifestPath = path.join(projectRoot, "src-tauri", "Cargo.toml");
 
@@ -24,9 +26,22 @@ if (!isSemanticVersion(canonicalVersion)) {
 const tauriConfig = JSON.parse(await readFile(tauriConfigPath, "utf8"));
 const cargoManifest = await readFile(cargoManifestPath, "utf8");
 const cargoVersion = readCargoPackageVersion(cargoManifest);
+const packageLock = JSON.parse(await readFile(packageLockPath, "utf8"));
+const cargoLock = await readFile(cargoLockPath, "utf8");
+const cargoLockEntry = /(^\[\[package\]\]\r?\nname = "pixchisel"\r?\nversion = ")([^"]+)(")/m;
+const lockedVersion = cargoLock.match(cargoLockEntry)?.[2];
+if (!lockedVersion || packageLock.packages?.[""]?.name !== packageJson.name) {
+  throw new Error("Cannot locate the PixChisel package in both lockfiles.");
+}
 
 if (command === "check") {
   const mismatches = [];
+  if (packageLock.version !== canonicalVersion || packageLock.packages[""].version !== canonicalVersion) {
+    mismatches.push("package-lock.json: root version mismatch");
+  }
+  if (lockedVersion !== canonicalVersion) {
+    mismatches.push(`src-tauri/Cargo.lock: ${lockedVersion}`);
+  }
   if (tauriConfig.version !== canonicalVersion) {
     mismatches.push(`src-tauri/tauri.conf.json: ${tauriConfig.version}`);
   }
@@ -45,6 +60,16 @@ if (command === "check") {
   process.exit(0);
 }
 
+if (packageLock.version !== canonicalVersion || packageLock.packages[""].version !== canonicalVersion) {
+  packageLock.version = canonicalVersion;
+  packageLock.packages[""].version = canonicalVersion;
+  await writeFile(packageLockPath, `${JSON.stringify(packageLock, null, 2)}\n`);
+}
+if (lockedVersion !== canonicalVersion) {
+  await writeFile(cargoLockPath, cargoLock.replace(cargoLockEntry, (_, prefix, _version, suffix) =>
+    `${prefix}${canonicalVersion}${suffix}`
+  ));
+}
 tauriConfig.version = canonicalVersion;
 await writeFile(tauriConfigPath, `${JSON.stringify(tauriConfig, null, 2)}\n`);
 await writeFile(

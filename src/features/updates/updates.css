@@ -1,0 +1,16 @@
+.update-dialog {
+  width: min(440px, 90vw);
+  padding: 28px;
+  color: white;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  box-shadow: 0 24px 72px rgb(0 0 0 / 50%);
+}
+
+.update-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.update-dialog .section-label { color: var(--accent); }
+.update-dialog h2 { margin: 10px 0; font-size: 23px; }
+.update-dialog p:not(.section-label) { margin: 12px 0 0; line-height: 1.5; color: var(--muted-strong); }
+.update-dialog progress { width: 100%; accent-color: var(--accent); }
+.update-dialog__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }

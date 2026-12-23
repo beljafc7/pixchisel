@@ -21,7 +21,7 @@ npm ci
 Install the license inventory generator when it is not already available:
 
 ```sh
-cargo install --locked --features cli cargo-about
+cargo install --locked --features cli cargo-about --version 0.9.1
 ```
 
 Regenerate the production dependency license inventories:
@@ -39,34 +39,131 @@ npm test
 npm run build
 npm run version:check
 npm audit --omit=dev
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --locked
 cargo audit --file src-tauri/Cargo.lock
 ```
 
-The release owner must also test the packaged application manually with JPEG,
-PNG, and WebP inputs across Convert, Compress, and Resize. Test Create Copies,
-Replace Originals, mixed-source output selection, cancellation, and output-folder
-opening.
+Review dependency advisories, including warnings, against each target.
+Resolve vulnerabilities and rerun the checks after any dependency changes.
+Regenerate both inventories from the final lockfiles before packaging.
+
+The native `imaging::format_matrix` tests exercise ten inputs, nine raster
+outputs, both compression presets on nine formats, and four resize modes
+on all ten inputs. Run these tests in isolation when investigating a failure.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked imaging::format_matrix
+```
 
 ## 3. Build the platform package
 
-Build on the operating system being distributed:
+On macOS with both Rust targets installed, build each architecture separately.
 
 ```sh
-npm run tauri build
+npm run tauri -- build --ci --target x86_64-apple-darwin --bundles app,dmg -- --locked
+npm run tauri -- build --ci --target aarch64-apple-darwin --bundles app,dmg -- --locked
 ```
 
-Tauri writes platform bundles below `src-tauri/target/release/bundle/`. Do not
-publish an artifact for an operating system that has not completed runtime and
-installer validation on that operating system.
+On Windows x64, run the manual Build Windows installer workflow for the
+release revision or build NSIS locally.
 
-The bundle includes the PixChisel GPL license, trademark notice, third-party
-notice, and generated Rust and npm dependency license inventories.
+```sh
+npm run tauri -- build --ci --bundles nsis -- --locked
+```
 
-## 4. Publish on GitHub
+Tauri writes packages below `src-tauri/target/<target>/release/bundle/`.
+Without an explicit target the path is `src-tauri/target/release/bundle/`.
 
-1. Commit the release metadata, changelog, generated license inventories, and
+## Software updates
+
+The standard build commands above produce standalone installers. To also
+create updater archives, add `--config src-tauri/tauri.updates.conf.json`
+before the Cargo argument separator. For example, run the following from
+the repository root on the release Mac with the protected signing key.
+
+```sh
+export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/pixchisel/updater.key"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+npm run tauri -- build --ci --target x86_64-apple-darwin --config src-tauri/tauri.updates.conf.json --bundles app,dmg -- --locked
+npm run tauri -- build --ci --target aarch64-apple-darwin --config src-tauri/tauri.updates.conf.json --bundles app,dmg -- --locked
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+```
+
+Keep the private key outside the repository with access restricted to its
+owner. Back it up securely. Existing installations trust its matching
+public key in `tauri.conf.json`. Never include the private key in a package,
+log, issue, or published asset. Updater signatures are independent of
+Developer ID, macOS notarization, and Windows code signing.
+
+1. Create a fresh staging directory. Copy each validated macOS
+   `bundle/macos/PixChisel.app.tar.gz` and its adjacent `.sig` there. Rename
+   both files using the architecture-specific base names below. Include the
+   DMGs separately for first installs. Never use a DMG as an update archive.
+2. For Windows, retrieve the final x64 NSIS installer from the manual build.
+   Sign the final EXE on the release machine after any platform signing.
+   The Windows runner does not need the private updater key.
+
+   ```sh
+   npm run tauri -- signer sign --private-key-path "$HOME/.tauri/pixchisel/updater.key" --password '' --app-version 1.0.0 /path/to/staging/PixChisel_1.0.0_x64-setup.exe
+   ```
+
+3. Use the release version in every filename. Each package needs a sibling
+   with the same name followed by `.sig`.
+
+   | Target | Package example |
+   | --- | --- |
+   | darwin-x86_64 | PixChisel_1.0.0_x64.app.tar.gz |
+   | darwin-aarch64 | PixChisel_1.0.0_aarch64.app.tar.gz |
+   | windows-x86_64 | PixChisel_1.0.0_x64-setup.exe |
+
+4. Run `npm run updates:manifest -- /path/to/staging`. This checks the
+   signature and signed version of each included package with the app's
+   public key before writing `latest.json`. Stop if validation fails.
+   Confirm every intended platform is present. Missing platforms cannot update.
+   On the release Mac, test installation into a temporary application bundle.
+   This test also checks that a changed version or damaged package is rejected.
+   The staging directory must contain the package for the host architecture.
+
+   ```sh
+   cargo test --manifest-path src-tauri/Cargo.toml --locked --example update_manifest
+   PIXCHISEL_UPDATE_DIR=/path/to/staging cargo test --manifest-path src-tauri/Cargo.toml --locked --example update_manifest -- --ignored
+   ```
+
+5. Upload the manifest and matching files to the same stable GitHub release
+   under the lowercase `vMAJOR.MINOR.PATCH` tag. Confirm that
+   `https://github.com/beljafc7/pixchisel/releases/latest/download/latest.json`
+   resolves publicly. Before the first manifest is live, manual checks can
+   report that updates are unavailable.
+6. Verify a real upgrade from the previous updater-enabled version on each
+   supported platform. Confirm automatic checks, manual checks, offline
+   behavior, deferral during processing, signature rejection, and relaunch.
+   Versions before 1.0.0 need a manual installation.
+
+## 4. Validate each package on its target platform
+
+- Verify the installer integrity, architecture, and displayed version.
+  Check all seven bundled license and notice files against the release sources.
+  Record SHA-256 checksums for the final artifacts after any signing.
+- Install on a clean system and launch the installed application. Check the
+  header, native dialogs, drag and drop, previews, and recursive folder imports.
+- Process JPEG, PNG, WebP, BMP, HEIC/HEIF, AVIF, single-page TIFF, static GIF,
+  ICO, and static SVG. Check conversion targets, transparency, orientation,
+  output dimensions, and independent decoding using representative files.
+- Check both compression modes and confirm equal or larger results are skipped.
+  Verify multi-size ICO preservation, SVG compression handling, and SVG resize
+  to PNG. Check that animation, multi-page TIFF, and unsafe replacements fail
+  without modifying the source.
+- Use disposable files to test Create Copies, Replace Originals, colliding
+  filenames, mixed-source output selection, cancellation, and opening results.
+- Confirm signing and notarization status. Record any warnings seen on install.
+  Test uninstall on Windows. Hold each package until its platform QA passes.
+
+## 5. Publish on GitHub
+
+1. Date the matching changelog entry. Commit the release metadata, changelog, generated license inventories, and
    application changes.
 2. Create an annotated version tag using the `vMAJOR.MINOR.PATCH` convention.
 3. Create a GitHub Release from that tag.
@@ -75,14 +172,3 @@ notice, and generated Rust and npm dependency license inventories.
 6. Label unsigned or unnotarized preview artifacts clearly.
 7. Confirm that GitHub provides the source archive for the exact release tag.
 8. Download the published artifact once and perform a final clean-install test.
-
-## Current 0.5.0 scope
-
-- macOS: the current package is `x86_64`; label it clearly as Intel/Rosetta and
-  complete a packaged-app smoke test before upload.
-- macOS Apple Silicon: native `aarch64` package is deferred.
-- Windows: do not attach an installer until Windows runtime and installer QA are
-  complete.
-- Code signing and macOS notarization: deferred; describe the preview as
-  unsigned until these are implemented.
-- Release automation: deferred; use the manual process above.

@@ -8,10 +8,11 @@ import {
   releaseThumbnails,
   thumbnailUrl,
 } from "../../lib/native/images";
-import { addInspectionResults, applyThumbnailResults, removeQueueItem } from "./queue";
+import { addInspectionResults, applyThumbnailResults, inspectionForWorkflow, removeQueueItem } from "./queue";
+import type { WorkflowMode } from "../workflows/workflow";
 import type { ImageQueueItem } from "./types";
 
-export function useImageImportQueue() {
+export function useImageImportQueue(workflow: WorkflowMode) {
   const [queue, setQueue] = useState<ImageQueueItem[]>([]);
   const [activeImports, setActiveImports] = useState(0);
   const [activeScans, setActiveScans] = useState(0);
@@ -78,7 +79,7 @@ export function useImageImportQueue() {
     setImportError(null);
 
     try {
-      const results = await inspectImages(uniquePaths);
+      const results = (await inspectImages(uniquePaths)).map((result) => inspectionForWorkflow(result, workflow));
       results.forEach((result) => {
         knownPaths.current.add(result.status === "ready" ? result.image.path : result.path);
       });
@@ -95,7 +96,7 @@ export function useImageImportQueue() {
       uniquePaths.forEach((path) => pendingPaths.current.delete(path));
       setActiveImports((count) => count - 1);
     }
-  }, [loadThumbnails]);
+  }, [loadThumbnails, workflow]);
 
   const removeItem = useCallback((id: string) => {
     knownPaths.current.delete(id);

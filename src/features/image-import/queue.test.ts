@@ -3,6 +3,7 @@ import type { ImageInspectionResult } from "../../types/image";
 import {
   addInspectionResults,
   applyThumbnailResults,
+  inspectionForWorkflow,
   removeQueueItem,
   validQueueCount,
   validQueueSize,
@@ -22,6 +23,20 @@ const readyResult = (path: string, size: number): ImageInspectionResult => ({
 });
 
 describe("image import queue", () => {
+  it("accepts SVG for conversion and resize and isolates it in mixed compression batches", () => {
+    const vector: ImageInspectionResult = {
+      status: "ready",
+      image: { path: "/art/logo.SVG", filename: "logo.SVG", extension: "svg", format: "svg", width: 60, height: 30, fileSizeBytes: 80, requiresCopy: true },
+    };
+    expect(inspectionForWorkflow(vector, "resize")).toBe(vector);
+    expect(inspectionForWorkflow(vector, "convert")).toBe(vector);
+    const batch = [vector, readyResult("/art/tile.png", 50)].map((result) => inspectionForWorkflow(result, "compress"));
+    const queue = addInspectionResults([], batch);
+    expect(validQueueCount(queue)).toBe(1);
+    expect(validQueueSize(queue)).toBe(50);
+    expect(queue[0]).toMatchObject({ status: "error", error: { message: expect.stringContaining("Convert or Resize") } });
+  });
+
   it("does not add the same path twice", () => {
     const queue = addInspectionResults([], [readyResult("/images/a.png", 10)]);
     const unchanged = addInspectionResults(queue, [

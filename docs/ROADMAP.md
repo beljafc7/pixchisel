@@ -240,9 +240,24 @@ Windows alpha support, verify on a supported Windows installation:
 - [x] Close known blocking workflow and accessibility issues.
 - [ ] Validate Windows or label the first alpha as macOS-only/not-yet-tested.
 
+## 1.0.0 format expansion
+
+- [x] BMP import, thumbnail generation, conversion, compression, and resize.
+- [x] HEIC/HEIF still photo import, thumbnails, conversion, compression, and resize.
+- [x] AVIF still image import, thumbnails, conversion, compression, and resize.
+- [x] Single-page TIFF import, thumbnails, conversion, lossless compression, and resize.
+- [x] Static GIF import, thumbnails, conversion, compression, and resize.
+- [x] ICO import, thumbnails, conversion, lossless multi-size compression, and resize.
+- [x] Static SVG import, PNG previews, conversion to nine raster formats, and resize to PNG copies.
+
+- [x] Test 90 conversions, 18 compression cases, and 40 resize cases in the native writer.
+- [x] Protect 16-bit PNG originals and reject animated PNG and WebP.
+- [x] Add daily update checks, native Help menu checks, and one-click signed updates.
+- [ ] Complete the [release checklist](RELEASING.md) for each published package.
+
 ## Post-V1 candidates
 
-AVIF, HEIC/HEIF, TIFF, JPEG XL, crop, watermark, metadata inspector, presets,
-recursive folder processing, watch folders, detail-enhancing upscaling, and
+JPEG XL, crop, watermark, metadata inspector, presets,
+watch folders, detail-enhancing upscaling, and
 comparison tools will be evaluated after V1. Their order is intentionally
 undecided.

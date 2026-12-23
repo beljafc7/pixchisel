@@ -105,6 +105,7 @@ describe("save destination rendering", () => {
       {...handlers}
       output={{ saveMode: "createCopies", outputDirectory: null }}
       copyDestination={null}
+      needsSharedFolder
     />);
     expect(markup).toContain("Images come from different folders.");
     expect(markup).toContain("Select one folder to keep all copies together.");
@@ -126,6 +127,27 @@ describe("save destination rendering", () => {
 });
 
 describe("sidebar content order", () => {
+  it("only requests a shared folder when ready images come from different folders", () => {
+    const render = (paths: string[]) => renderToStaticMarkup(<TransformationOptions
+      workflow="convert"
+      readyPaths={paths}
+      queuePaths={paths}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    const empty = render([]);
+    expect(empty).toContain("No valid images are ready");
+    expect(empty).not.toContain("different folders");
+    expect(empty).not.toContain("Select one output folder");
+    const mixed = render(["/one/photo.heic", "/two/photo.avif"]);
+    expect(mixed).toContain("Images come from different folders.");
+    expect(mixed).toContain("Select one output folder");
+  });
+
   it("offers only Standard and Maximum compression", () => {
     const markup = renderToStaticMarkup(<TransformationOptions
       workflow="compress"
@@ -142,7 +164,68 @@ describe("sidebar content order", () => {
     expect(markup).toContain("Standard");
     expect(markup).toContain("Maximum");
     expect(markup).not.toContain("Strong");
-    expect(markup).toContain("may reduce PNG colors");
+    expect(markup).toContain("may reduce colors in PNG, GIF, and opaque BMP images");
+  });
+
+  it("offers all conversion targets and explains copy protection", () => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow="convert"
+      requiresCopy
+      readyPaths={["/input/photo.heif"]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    expect(markup).toContain("Use Create Copies");
+    expect(markup).not.toContain('value="svg"');
+    for (const format of ["jpeg", "png", "webp", "bmp", "heic", "avif", "tiff", "gif", "ico"]) {
+      expect(markup).toMatch(new RegExp(`name="conversion-format"[^>]*value="${format}"`));
+    }
+  });
+
+  it.each([
+    ["compress", "All icon sizes are preserved."],
+    ["convert", "Only the largest icon is exported."],
+    ["resize", "Only the largest icon is exported."],
+  ] as const)("explains multi-image ICO handling in %s", (workflow, message) => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow={workflow}
+      requiresCopy
+      hasMultipleIconImages
+      readyPaths={["/input/icon.ico"]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    expect(markup).toContain("Use Create Copies for multi-image ICO files.");
+    expect(markup).toContain(message);
+  });
+
+  it.each([
+    ["convert", "Exports are raster images."],
+    ["resize", "save resized SVGs as PNG files"],
+  ] as const)("explains SVG copies in %s", (workflow, message) => {
+    const markup = renderToStaticMarkup(<TransformationOptions
+      workflow={workflow}
+      hasSvg
+      readyPaths={["/input/logo.svg"]}
+      queuePaths={[]}
+      processingStates={{}}
+      onBatchStart={() => undefined}
+      onItemState={() => undefined}
+      onRunningChange={() => undefined}
+      onResultsInvalidated={() => undefined}
+      workspaceResetVersion={0}
+    />);
+    expect(markup).toContain(message);
   });
 
   it("places the local-processing reassurance after the primary action", () => {

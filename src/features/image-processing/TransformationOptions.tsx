@@ -7,12 +7,14 @@ import {
   preflightOutputDirectory,
   writeTransformedImage,
 } from "../../lib/native/output";
+import { rasterFormats } from "../../types/image";
 import { formatFileSize } from "../image-import/format";
 import {
   batchSettingsReducer,
   createDefaultBatchSettings,
   MAX_DIMENSION,
   MAX_PERCENTAGE,
+  type OutputFormat,
   type ResizeMode,
   type ResizeValueKey,
 } from "./settings";
@@ -53,6 +55,10 @@ import privacyShieldIcon from "../../assets/privacy-shield.svg";
 interface TransformationOptionsProps {
   workflow: WorkflowMode;
   readyPaths: string[];
+  requiresCopy?: boolean;
+  hasSvg?: boolean;
+  hasMultipleIconImages?: boolean;
+  exceedsIconSize?: boolean;
   queuePaths: string[];
   processingStates: Record<string, FileProcessingState>;
   onBatchStart: (paths: string[], resetAll: boolean) => void;
@@ -62,12 +68,6 @@ interface TransformationOptionsProps {
   workspaceResetVersion: number;
 }
 
-const conversionFormats: Array<{ value: ConversionFormat; label: string }> = [
-  { value: "jpeg", label: "JPEG" },
-  { value: "png", label: "PNG" },
-  { value: "webp", label: "WebP" },
-];
-
 const resizeModes: Array<{ value: Exclude<ResizeMode, "none">; label: string }> = [
   { value: "width", label: "Width" },
   { value: "height", label: "Height" },
@@ -75,9 +75,23 @@ const resizeModes: Array<{ value: Exclude<ResizeMode, "none">; label: string }> 
   { value: "percentage", label: "Percentage" },
 ];
 
+function copyProtectionNotice(workflow: WorkflowMode, format: OutputFormat, multipleIcons: boolean, reducesToIcon: boolean) {
+  if (multipleIcons) {
+    return workflow === "compress" || format === "ico"
+      ? "Use Create Copies for multi-image ICO files. All icon sizes are preserved."
+      : "Use Create Copies for multi-image ICO files. Only the largest icon is exported.";
+  }
+  if (reducesToIcon) return "Use Create Copies to keep your full-resolution originals.";
+  return "Use Create Copies to protect originals with high bit depth, color profiles, or extra image data that may be lost.";
+}
+
 export function TransformationOptions({
   workflow,
   readyPaths,
+  requiresCopy = false,
+  hasSvg = false,
+  hasMultipleIconImages = false,
+  exceedsIconSize = false,
   queuePaths,
   processingStates,
   onBatchStart,
@@ -91,6 +105,7 @@ export function TransformationOptions({
   const [conversionFormat, setConversionFormat] = useState<ConversionFormat>("jpeg");
   const [output, setOutput] = useState(createDefaultOutputSettings);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [preflighting, setPreflighting] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [lastBatchPaths, setLastBatchPaths] = useState<string[]>([]);
@@ -116,7 +131,11 @@ export function TransformationOptions({
     () => resolveCopyDestination(readyPaths, output.outputDirectory),
     [output.outputDirectory, readyPaths],
   );
-  const futureProcessingReady = isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
+  const needsSharedFolder = readyImageCount > 0 && !copyDestination;
+  const reducesToIcon = settings.outputFormat === "ico" && exceedsIconSize;
+  const copiesOnly = requiresCopy || reducesToIcon || hasSvg;
+  const unsafeReplacement = copiesOnly && output.saveMode === "replaceOriginals";
+  const futureProcessingReady = !unsafeReplacement && isFutureProcessingReady(readyImageCount, settings, output, copyDestination);
   const completedCount = lastBatchPaths.filter((path) => isTerminalState(processingStates[path])).length;
   const progressPercentage = lastBatchPaths.length === 0
     ? 0
@@ -160,13 +179,16 @@ export function TransformationOptions({
 
   async function startBatch(paths: string[], resetAll: boolean) {
     if (
-      isRunning ||
+      isRunning || preflighting ||
+      unsafeReplacement ||
       paths.length === 0 ||
       !settingsAreValid ||
       !isFutureProcessingReady(paths.length, settings, output, copyDestination)
     ) return;
     if (output.saveMode === "createCopies") {
       if (!copyDestination) return;
+      setPreflighting(true);
+      onRunningChange(true);
       try {
         await preflightOutputDirectory(copyDestination.preflightPath);
         setFolderError(null);
@@ -174,7 +196,10 @@ export function TransformationOptions({
         const message = normalizeOutputError(error);
         setFolderError(message);
         setStatusMessage(message);
+        onRunningChange(false);
         return;
+      } finally {
+        setPreflighting(false);
       }
     }
     const token: CancellationToken = {
@@ -287,17 +312,22 @@ export function TransformationOptions({
               </label>
             ))}
           </div>
-          <p className="field-note">Standard preserves maximum fidelity. Maximum creates much smaller files and may reduce PNG colors.</p>
+          <p className="field-note">Standard prioritizes quality. Maximum may reduce colors in PNG, GIF, and opaque BMP images.</p>
         </fieldset>}
 
         {workflow === "convert" && <fieldset className="option-group option-group--wide">
           <legend>Format</legend>
-          <div className="segmented-control segmented-control--three">
-            {conversionFormats.map((format) => <label key={format.value}>
+          <div className="segmented-control segmented-control--formats">
+            {rasterFormats.map((format) => <label key={format.value}>
               <input type="radio" name="conversion-format" value={format.value} checked={conversionFormat === format.value} disabled={isRunning} onChange={() => { invalidateResults(); setConversionFormat(format.value); }} />
               <span>{format.label}</span>
             </label>)}
           </div>
+          {conversionFormat === "heic" && <p className="field-note">Saves an 8-bit HEIC photo (.heic).</p>}
+          {conversionFormat === "ico" && <p className="field-note">ICO fits images within 256 × 256 px without cropping or enlarging them.</p>}
+          {conversionFormat === "gif" && <p className="field-note">Static GIFs support up to 256 colors. Pixels are either fully transparent or fully opaque.</p>}
+          {conversionFormat === "tiff" && <p className="field-note">Saves a single-page TIFF with lossless compression (.tiff).</p>}
+          {conversionFormat === "avif" && <p className="field-note">Saves an 8-bit AVIF image (.avif).</p>}
           {conversionFormat === "jpeg" && <p className="field-note">Transparent areas will use a white background.</p>}
         </fieldset>}
 
@@ -328,6 +358,7 @@ export function TransformationOptions({
           <SaveDestinationControls
             output={output}
             copyDestination={copyDestination}
+            needsSharedFolder={needsSharedFolder}
             disabled={isRunning}
             onChooseDirectory={() => void chooseOutputDirectory()}
             onResetCopyDestination={() => {
@@ -343,6 +374,18 @@ export function TransformationOptions({
               setFolderError(null);
             }}
           />
+          {hasSvg && (
+            <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
+              {workflow === "resize"
+                ? "Use Create Copies to save resized SVGs as PNG files and keep the original vectors."
+                : "Use Create Copies to keep the original SVGs. Exports are raster images."}
+            </p>
+          )}
+          {copiesOnly && (!hasSvg || hasMultipleIconImages) && (
+            <p className={unsafeReplacement ? "field-error" : "field-note"} role="status">
+              {copyProtectionNotice(workflow, settings.outputFormat, hasMultipleIconImages, reducesToIcon)}
+            </p>
+          )}
           {folderError && <p className="field-error" role="alert">{folderError}</p>}
         </fieldset>
       </div>
@@ -369,9 +412,11 @@ export function TransformationOptions({
         <span className="action-hint">
           {isRunning
             ? isCancelling ? "Cancellation confirmed — finishing safe cleanup" : "Active files will finish safely"
+            : unsafeReplacement
+            ? "Choose Create Copies to protect the originals"
             : !settingsAreValid
             ? "Check the highlighted settings"
-            : output.saveMode === "createCopies" && !copyDestination
+            : output.saveMode === "createCopies" && needsSharedFolder
               ? "Select one output folder for images from different locations"
               : futureProcessingReady
                 ? "Ready for batch processing"
@@ -385,7 +430,7 @@ export function TransformationOptions({
             <button
               className="secondary-button"
               type="button"
-              disabled={!isFutureProcessingReady(retryPaths.length, settings, output, copyDestination)}
+              disabled={unsafeReplacement || !isFutureProcessingReady(retryPaths.length, settings, output, copyDestination)}
               onClick={() => void startBatch(retryPaths, false)}
             >
               Retry Failed &amp; Cancelled
@@ -395,7 +440,7 @@ export function TransformationOptions({
             ref={primaryAction}
             className={`primary-button${batchComplete ? " primary-button--complete" : ""}`}
             type="button"
-            disabled={!futureProcessingReady || isRunning || batchComplete}
+            disabled={!futureProcessingReady || isRunning || preflighting || batchComplete}
             onClick={() => void startBatch(readyPaths, true)}
           >
             {batchComplete
@@ -420,6 +465,7 @@ export function TransformationOptions({
 interface SaveDestinationControlsProps {
   output: OutputSettings;
   copyDestination: CopyDestination | null;
+  needsSharedFolder?: boolean;
   disabled: boolean;
   onChooseDirectory: () => void;
   onResetCopyDestination: () => void;
@@ -429,6 +475,7 @@ interface SaveDestinationControlsProps {
 export function SaveDestinationControls({
   output,
   copyDestination,
+  needsSharedFolder = false,
   disabled,
   onChooseDirectory,
   onResetCopyDestination,
@@ -465,7 +512,9 @@ export function SaveDestinationControls({
             ? "Creates copies in a PixChisel Copies subfolder next to the originals. Original files stay unchanged."
             : copyDestination
               ? "Creates copies in the selected folder. Original files stay unchanged."
-              : "Images come from different folders. Select one folder to keep all copies together."}
+              : needsSharedFolder
+                ? "Images come from different folders. Select one folder to keep all copies together."
+                : "Add images to use the default copy folder or select a folder now."}
         </p>
         {copyDestination && !copyDestination.automatic && <div className="output-path">
           <span>Output folder</span>

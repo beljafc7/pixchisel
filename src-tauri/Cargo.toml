@@ -1,6 +1,6 @@
 [package]
 name = "pixchisel"
-version = "0.5.0"
+version = "1.0.0"
 description = "A privacy-first local image conversion and optimization utility"
 license = "GPL-3.0-only"
 authors = ["Johny Fandino"]
@@ -21,7 +21,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff", "ico"] }
+resvg = { version = "0.51.0", default-features = false, features = ["system-fonts"] }
+tiff = "0.11.3"
+gif = { version = "0.14.2", default-features = false, features = ["std"] }
+heic-rs = { version = "0.2.0", default-features = false, features = ["std"] }
+heifer = { version = "1.9.0", default-features = false, features = ["avif-encoder"] }
+heifer-isobmff = "1.9.0"
 color_quant = "2.0.0"
 jpeg-encoder = { version = "0.7.1", default-features = false, features = ["std"] }
 oxipng = { version = "10.2.0", default-features = false }
@@ -31,6 +37,19 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [profile.dev.package.libwebp-sys]
+opt-level = 3
+
+[profile.dev.package.heic-rs]
+opt-level = 3
+
+[profile.dev.package.heifer-av1-dec]
+opt-level = 3
+
+[profile.dev.package.heifer-av1-enc]
 opt-level = 3

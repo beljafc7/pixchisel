@@ -144,6 +144,55 @@ describe("output settings", () => {
     });
   });
 
+  it("accepts SVG only as the input format of a raster export", () => {
+    const written = {
+      status: "written", sourcePath: "/input/logo.svg", outputPath: "/output/logo.png",
+      inputFormat: "svg", outputFormat: "png", metadataDisposition: "removed",
+      originalWidth: 64, originalHeight: 32, outputWidth: 128, outputHeight: 64,
+      originalSizeBytes: 500, outputSizeBytes: 700, encodedSizeBytes: 700,
+    };
+    expect(parseWriteImageResult(written)).toEqual(written);
+    for (const status of ["written", "skipped", "notSmaller"]) {
+      expect(() => parseWriteImageResult({ ...written, status, outputFormat: "svg", candidateSizeBytes: 600 })).toThrow();
+    }
+  });
+
+  it("accepts BMP input, output, and already-optimized results", () => {
+    const written = {
+      status: "written", sourcePath: "/input/map.bmp", outputPath: "/output/map.bmp",
+      inputFormat: "bmp", outputFormat: "bmp", metadataDisposition: "removed",
+      originalWidth: 64, originalHeight: 32, outputWidth: 64, outputHeight: 32,
+      originalSizeBytes: 6200, outputSizeBytes: 2110, encodedSizeBytes: 2110,
+    };
+    expect(parseWriteImageResult(written)).toEqual(written);
+    expect(parseWriteImageResult({
+      status: "notSmaller", sourcePath: "/input/map.bmp", outputFormat: "bmp",
+      originalSizeBytes: 2110, candidateSizeBytes: 2110,
+    }).status).toBe("notSmaller");
+    expect(() => parseWriteImageResult({ ...written, outputFormat: "unknown" })).toThrow();
+  });
+
+  it.each([
+    ["heif", "heic"],
+    ["avif", "avif"],
+    ["tif", "tiff"],
+    ["tiff", "tiff"],
+    ["gif", "gif"],
+    ["ico", "ico"],
+  ])("accepts %s input and %s output", (extension, format) => {
+    const result = {
+      status: "written", sourcePath: `/input/phone.${extension}`, outputPath: `/output/phone.${format}`,
+      inputFormat: format, outputFormat: format, metadataDisposition: "removed",
+      originalWidth: 3024, originalHeight: 4032, outputWidth: 3024, outputHeight: 4032,
+      originalSizeBytes: 3100000, outputSizeBytes: 2700000, encodedSizeBytes: 2700000,
+    };
+    expect(parseWriteImageResult(result)).toEqual(result);
+    expect(parseWriteImageResult({
+      status: "notSmaller", sourcePath: result.sourcePath, outputFormat: format,
+      originalSizeBytes: 2700000, candidateSizeBytes: 2800000,
+    }).status).toBe("notSmaller");
+  });
+
   it("rejects malformed written results before they reach React rendering", () => {
     expect(() => parseWriteImageResult({ status: "written", outputPath: "/output/photo.jpg" }))
       .toThrow("invalid processing result");

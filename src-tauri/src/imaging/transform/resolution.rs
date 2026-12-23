@@ -25,8 +25,31 @@ pub fn read_physical_resolution(path: &Path, format: OutputFormat) -> Option<Phy
     match format {
         OutputFormat::Jpeg => read_jpeg_resolution(path),
         OutputFormat::Png => read_png_resolution(path),
-        OutputFormat::Webp | OutputFormat::Original => None,
+        OutputFormat::Bmp => read_bmp_resolution(path),
+        OutputFormat::Ico
+        | OutputFormat::Gif
+        | OutputFormat::Tiff
+        | OutputFormat::Webp
+        | OutputFormat::Heic
+        | OutputFormat::Avif
+        | OutputFormat::Original => None,
     }
+}
+
+fn read_bmp_resolution(path: &Path) -> Option<PhysicalResolution> {
+    let mut header = [0; 46];
+    File::open(path).ok()?.read_exact(&mut header).ok()?;
+    // BITMAPINFOHEADER and later store signed pixels per meter at offsets 38 and 42.
+    if &header[..2] != b"BM" || u32::from_le_bytes(header[14..18].try_into().ok()?) < 40 {
+        return None;
+    }
+    let horizontal = i32::from_le_bytes(header[38..42].try_into().ok()?);
+    let vertical = i32::from_le_bytes(header[42..46].try_into().ok()?);
+    physical_resolution(
+        horizontal.try_into().ok()?,
+        vertical.try_into().ok()?,
+        ResolutionUnit::Meters,
+    )
 }
 
 fn read_jpeg_resolution(path: &Path) -> Option<PhysicalResolution> {

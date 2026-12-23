@@ -1,3 +1,4 @@
+import { isRasterFormat, isSupportedImageFormat, type RasterFormat, type SupportedImageFormat } from "../../types/image";
 import type { BatchSettings } from "./settings";
 import { isBatchSettingsValid } from "./validation";
 import type { WorkflowMode } from "../workflows/workflow";
@@ -38,8 +39,8 @@ export interface WrittenImageResult {
   status: "written";
   sourcePath: string;
   outputPath: string;
-  inputFormat: "jpeg" | "png" | "webp";
-  outputFormat: "jpeg" | "png" | "webp";
+  inputFormat: SupportedImageFormat;
+  outputFormat: RasterFormat;
   originalWidth: number;
   originalHeight: number;
   outputWidth: number;
@@ -54,13 +55,13 @@ export interface SkippedImageResult {
   status: "skipped";
   sourcePath: string;
   outputPath: string;
-  outputFormat: "jpeg" | "png" | "webp";
+  outputFormat: RasterFormat;
 }
 
 export interface NotSmallerImageResult {
   status: "notSmaller";
   sourcePath: string;
-  outputFormat: "jpeg" | "png" | "webp";
+  outputFormat: RasterFormat;
   originalSizeBytes: number;
   candidateSizeBytes: number;
 }
@@ -91,7 +92,7 @@ export function parseWriteImageResult(value: unknown): WriteImageResult {
   }
   if (value.status === "skipped") {
     requireStrings(value, ["sourcePath", "outputPath", "outputFormat"]);
-    if (!isOutputImageFormat(value.outputFormat)) throw invalidResult();
+    if (!isRasterFormat(value.outputFormat)) throw invalidResult();
     return {
       status: "skipped",
       sourcePath: value.sourcePath as string,
@@ -101,7 +102,7 @@ export function parseWriteImageResult(value: unknown): WriteImageResult {
   }
   if (value.status === "notSmaller") {
     requireStrings(value, ["sourcePath", "outputFormat"]);
-    if (!isOutputImageFormat(value.outputFormat)) throw invalidResult();
+    if (!isRasterFormat(value.outputFormat)) throw invalidResult();
     if (!["originalSizeBytes", "candidateSizeBytes"].every((key) =>
       typeof value[key] === "number" && Number.isFinite(value[key]))) throw invalidResult();
     return value as unknown as NotSmallerImageResult;
@@ -110,7 +111,7 @@ export function parseWriteImageResult(value: unknown): WriteImageResult {
     requireStrings(value, ["sourcePath", "outputPath", "inputFormat", "outputFormat", "metadataDisposition"]);
     const numeric = ["originalWidth", "originalHeight", "outputWidth", "outputHeight", "encodedSizeBytes", "originalSizeBytes", "outputSizeBytes"];
     if (!numeric.every((key) => typeof value[key] === "number" && Number.isFinite(value[key]))) throw invalidResult();
-    if (!isOutputImageFormat(value.inputFormat) || !isOutputImageFormat(value.outputFormat)) throw invalidResult();
+    if (!isSupportedImageFormat(value.inputFormat) || !isRasterFormat(value.outputFormat)) throw invalidResult();
     if (value.metadataDisposition !== "removed" && value.metadataDisposition !== "discardedUnsupported") throw invalidResult();
     return value as unknown as WrittenImageResult;
   }
@@ -123,10 +124,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function requireStrings(value: Record<string, unknown>, keys: string[]): void {
   if (!keys.every((key) => typeof value[key] === "string")) throw invalidResult();
-}
-
-function isOutputImageFormat(value: unknown): value is "jpeg" | "png" | "webp" {
-  return value === "jpeg" || value === "png" || value === "webp";
 }
 
 function invalidResult(): WriteImageError {

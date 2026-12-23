@@ -14,37 +14,59 @@
   <strong><a href="https://github.com/beljafc7/pixchisel/releases">Download PixChisel</a></strong>
 </p>
 
-## Convert, compress, and resize
+## What's in PixChisel 1.0.0
 
-- Convert JPEG, PNG, and WebP images.
-- Compress images while choosing between maximum quality and smaller files.
-- Resize by width, height, percentage, or bounding box.
-- Process individual images or entire folders in one batch.
-- Create new copies or replace originals when you choose.
-- Keep every image on your computer. Nothing is uploaded.
+Version 1.0.0 is in preparation. Check the release notes for the features
+available in each published build.
+
+| Image format | Convert to | Compress | Resize |
+| --- | --- | --- | --- |
+| JPEG, PNG, WebP, BMP | Any of the nine raster formats | Standard or Maximum | Same format |
+| HEIC/HEIF, AVIF | Any raster format | Standard or Maximum | Same format |
+| Single-page TIFF, static GIF, ICO | Any raster format | Standard or Maximum | Same format |
+| Static SVG | Any raster format | Unsupported | PNG copy |
+
+- Import individual files or entire folders, including subfolders.
+- Choose width, height, percentage, or a bounding box when resizing.
+- Keep originals with Create Copies. Replace Originals is available for eligible files.
+- Compress saves a file only when the result is smaller. Processing stays on your computer.
+
+PixChisel processes still images. HEIC and AVIF exports use 8 bits per channel.
+GIF supports up to 256 colors. ICO output fits within 256 × 256 pixels.
+Compress keeps all icon sizes. Resize uses the largest icon.
+See the [format details](docs/PRODUCT_SPEC.md) for limitations.
 
 ## See PixChisel in action
 
 ![PixChisel compressing a local image batch](docs/images/pixchisel-compress.png)
 
+## Software updates
+
+Starting with 1.0.0, PixChisel checks GitHub Releases automatically at most
+once every 24 hours. Use **Help → Check for Updates…** to check at any time.
+Choose **Update and Restart** to download, verify, and install the new version.
+**Remind Me Later** leaves the current version in place.
+
+Checking for updates needs internet access. Image processing works offline.
+Update requests contain no images, filenames, or image metadata. Restarting
+clears the queue. Finish any work you want to keep before updating.
+
+Install 1.0.0 manually if you have an earlier version. On macOS, move
+PixChisel to Applications before using the updater.
+
 ## Download
 
-Choose the build that matches your operating system:
+Choose a package from [GitHub Releases](https://github.com/beljafc7/pixchisel/releases)
+that matches your computer.
 
-### macOS
+| System | Filename ending |
+| --- | --- |
+| macOS on Apple Silicon | `_aarch64.dmg` |
+| macOS on Intel | `_x64.dmg` |
+| Windows 10/11 on x64 | `_x64-setup.exe` |
 
-- **Apple Silicon (M1, M2, M3, M4, or newer):**  
-  [Download PixChisel 0.5.0 for Apple Silicon](https://github.com/beljafc7/pixchisel/releases/download/V0.5.0/PixChisel_0.5.0_aarch64.dmg)
-
-- **Intel Mac:**  
-  [Download PixChisel 0.5.0 for Intel](https://github.com/beljafc7/pixchisel/releases/download/V0.5.0/PixChisel_0.5.0_x64.dmg)
-
-### Windows
-
-- **Windows 10/11, 64-bit:**  
-  [Download PixChisel 0.5.0 for Windows](https://github.com/beljafc7/pixchisel/releases/download/V0.5.0/PixChisel_0.5.0_x64-setup.exe)
-
-> **Preview notice:** These builds are not yet signed or notarized. macOS Gatekeeper or Windows SmartScreen may display a security warning during installation.
+Check the release notes for signing and notarization status. Preview builds
+may trigger warnings from macOS Gatekeeper or Windows SmartScreen.
 
 Developer and contributor information is available in the
 [Technical README](TECHNICAL_README.md).
