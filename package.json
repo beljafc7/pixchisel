@@ -3,7 +3,7 @@
   "private": true,
   "description": "A privacy-first desktop image converter, compressor, and resizer.",
   "license": "GPL-3.0-only",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Johny Fandino",
   "homepage": "https://github.com/beljafc7/pixchisel#readme",
   "repository": {
@@ -22,6 +22,7 @@
     "preview": "vite preview",
     "pretauri": "npm run version:check",
     "tauri": "tauri",
+    "verify:macos": "npm run version:check && node scripts/verify-macos.mjs",
     "updates:manifest": "npm run version:check && cargo run --locked --manifest-path src-tauri/Cargo.toml --example update_manifest --",
     "version:sync": "node scripts/version.mjs sync",
     "version:check": "node scripts/version.mjs check",

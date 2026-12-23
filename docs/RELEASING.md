@@ -1,8 +1,6 @@
 # Release Guide
 
-This guide covers the current manual public-release process. Signing,
-notarization, and automated multi-platform publishing can be added later without
-changing the application architecture.
+This guide covers manual builds, package validation, and publication on GitHub.
 
 ## 1. Prepare the release
 
@@ -60,7 +58,18 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked imaging::format_matrix
 
 ## 3. Build the platform package
 
-On macOS with both Rust targets installed, build each architecture separately.
+On macOS, install both Rust targets. By default, Tauri uses the ad hoc
+identity (`-`) to seal the executable and resources together before packaging.
+This supports local testing. Gatekeeper may still block downloaded copies.
+
+For public builds, set `APPLE_SIGNING_IDENTITY` to the full Developer ID
+Application identity in the release Mac's keychain. This overrides the local
+default. Configure [Tauri's notarization credentials](https://v2.tauri.app/distribute/sign/macos/)
+in the build environment before running either the standalone or updater
+commands. Keep credentials out of the repository. Check the build log for
+the expected identity and successful notarization.
+
+Build each architecture separately.
 
 ```sh
 npm run tauri -- build --ci --target x86_64-apple-darwin --bundles app,dmg -- --locked
@@ -76,6 +85,27 @@ npm run tauri -- build --ci --bundles nsis -- --locked
 
 Tauri writes packages below `src-tauri/target/<target>/release/bundle/`.
 Without an explicit target the path is `src-tauri/target/release/bundle/`.
+
+### Verify macOS bundles
+
+For local QA, verify each bundle's signature, identifier, version, and
+packaged license files against the release checkout.
+
+```sh
+npm run verify:macos -- --local src-tauri/target/x86_64-apple-darwin/release/bundle/macos/PixChisel.app
+npm run verify:macos -- --local src-tauri/target/aarch64-apple-darwin/release/bundle/macos/PixChisel.app
+```
+
+For distribution, mount each final DMG and extract each updater archive into
+a fresh directory. Run the following check on each contained app before
+staging. It also requires Gatekeeper acceptance and a valid stapled ticket.
+
+```sh
+npm run verify:macos -- /path/to/PixChisel.app
+```
+
+If a check fails, correct the build and regenerate the packages. Editing or
+re-signing the app after packaging invalidates the verification results.
 
 ## Software updates
 
@@ -107,7 +137,7 @@ Developer ID, macOS notarization, and Windows code signing.
    The Windows runner does not need the private updater key.
 
    ```sh
-   npm run tauri -- signer sign --private-key-path "$HOME/.tauri/pixchisel/updater.key" --password '' --app-version 1.0.0 /path/to/staging/PixChisel_1.0.0_x64-setup.exe
+   npm run tauri -- signer sign --private-key-path "$HOME/.tauri/pixchisel/updater.key" --password '' --app-version 1.0.1 /path/to/staging/PixChisel_1.0.1_x64-setup.exe
    ```
 
 3. Use the release version in every filename. Each package needs a sibling
@@ -115,9 +145,9 @@ Developer ID, macOS notarization, and Windows code signing.
 
    | Target | Package example |
    | --- | --- |
-   | darwin-x86_64 | PixChisel_1.0.0_x64.app.tar.gz |
-   | darwin-aarch64 | PixChisel_1.0.0_aarch64.app.tar.gz |
-   | windows-x86_64 | PixChisel_1.0.0_x64-setup.exe |
+   | darwin-x86_64 | PixChisel_1.0.1_x64.app.tar.gz |
+   | darwin-aarch64 | PixChisel_1.0.1_aarch64.app.tar.gz |
+   | windows-x86_64 | PixChisel_1.0.1_x64-setup.exe |
 
 4. Run `npm run updates:manifest -- /path/to/staging`. This checks the
    signature and signed version of each included package with the app's

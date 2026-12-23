@@ -1,4 +1,4 @@
-# PixChisel 1.0.0 developer guide
+# PixChisel developer guide
 
 PixChisel is a Tauri 2 desktop app. React and TypeScript manage the queue and
 export settings. Rust reads, transforms, and writes images locally. The
@@ -102,8 +102,16 @@ npm run tauri -- build --ci -- --locked
 
 Packages appear under `src-tauri/target/release/bundle/`, or
 `src-tauri/target/<target>/release/bundle/` for an explicit Rust target.
-Use the [release guide](docs/RELEASING.md) for the architecture-specific
-commands and installer checks on each target.
+On macOS, Tauri signs the entire app bundle ad hoc by default. Verify a
+local build with the following command.
+
+```sh
+npm run verify:macos -- --local src-tauri/target/release/bundle/macos/PixChisel.app
+```
+
+For distribution, configure Developer ID and notarization, then run the
+check without `--local`. See the [release guide](docs/RELEASING.md) for
+architecture-specific commands and installer checks.
 
 ## Software updates
 
