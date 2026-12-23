@@ -2,13 +2,14 @@
 
 All notable changes to PixChisel are documented in this file.
 
-## [1.0.1] - Unreleased
+## [1.0.1] - 2026-12-23
 
 ### Fixed
 
 - Sign the complete macOS app bundle before creating disk images and update
   archives. This fixes the missing resource seal in the 1.0.0 Apple silicon
-  build. Local builds use an ad hoc signature and may still be blocked by macOS.
+  build. The macOS packages use ad hoc signing and may still be blocked by
+  Gatekeeper.
 
 ## [1.0.0] - 2026-12-23
 

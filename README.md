@@ -16,15 +16,15 @@
   · <a href="TECHNICAL_README.md">Developer guide</a>
 </p>
 
-## PixChisel 1.0.0
+## PixChisel 1.0.1
 
 Turn iPhone photos into JPEGs, prepare WebP images for a website, or resize a
 folder of artwork in one pass. PixChisel processes everything on your computer.
 Your images stay private. No account is required.
 
-Version 1.0.0 adds seven input formats and in-app updates.
-See the [release notes](https://github.com/beljafc7/pixchisel/releases/tag/v1.0.0)
-for the full list of changes.
+Version 1.0.1 fixes a macOS packaging issue that could cause Apple silicon
+Macs to report PixChisel 1.0.0 as damaged.
+See the [release notes](https://github.com/beljafc7/pixchisel/releases/tag/v1.0.1).
 
 ![PixChisel 1.0.0 on macOS with all ten input formats queued for conversion to WebP using Create Copies](docs/images/pixchisel-convert.jpg)
 
@@ -39,13 +39,14 @@ Choose the file for your computer under **Assets** on
 | Mac with Intel | `_x64.dmg` | Open the disk image and drag PixChisel to Applications. |
 | Windows 10 or 11 on x64 | `_x64-setup.exe` | Run the installer and follow the prompts. |
 
-Versions before 1.0.0 require a manual upgrade. The 1.0.0 macOS builds lack
-Developer ID signing and notarization. On Apple silicon, macOS may report
-PixChisel 1.0.0 as damaged. If that happens, cancel installation and keep
-your working copy until a verified build is available.
+If PixChisel 1.0.0 opens, choose **Help → Check for Updates…** and then
+**Update and Restart**. If it won't open or you're using an older version,
+download the 1.0.1 installer for your computer.
 
-The 1.0.0 Windows installer lacks Authenticode signing and may trigger a
-SmartScreen warning. PixChisel verifies signed in-app updates separately.
+The macOS builds use ad hoc signatures and lack Apple Developer ID signing
+and notarization. Gatekeeper may block downloaded copies. The Windows
+installer lacks Authenticode signing and may trigger a SmartScreen warning.
+PixChisel verifies signed in-app updates separately.
 
 ## Convert a folder to WebP
 
